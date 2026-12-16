@@ -1,0 +1,91 @@
+{
+  "id": "format-1-fixture",
+  "title": "Format 1 fixture",
+  "createdAt": "2026-12-11T00:00:00.000Z",
+  "updatedAt": "2026-12-11T00:00:00.000Z",
+  "isEncrypted": true,
+  "preferences": {
+    "showEncryptionWarning": true,
+    "autoLockMinutes": 10
+  },
+  "contacts": [],
+  "notificationPlan": {
+    "orderedContactIds": [],
+    "socialMediaDrafts": [],
+    "privateMessageDraft": ""
+  },
+  "access": {
+    "primaryEmails": [],
+    "passwordManagerNotes": "",
+    "passwordManagerNotesSensitivity": "normal",
+    "twoFANotes": "",
+    "twoFANotesSensitivity": "normal",
+    "devices": [],
+    "networkInfrastructure": [],
+    "iotDevices": []
+  },
+  "accounts": {
+    "subscriptions": [],
+    "cloudServices": [],
+    "domains": [],
+    "hosting": [],
+    "socialMedia": []
+  },
+  "documents": [],
+  "physicalSecurity": {
+    "safes": [],
+    "cabinets": [],
+    "securitySystems": [],
+    "keys": []
+  },
+  "emergency": {
+    "meetingLocations": [],
+    "utilityShutoffNotes": "",
+    "utilityShutoffNotesSensitivity": "normal",
+    "emergencyContacts": [],
+    "grabList": [],
+    "generalNotes": "",
+    "generalNotesSensitivity": "normal"
+  },
+  "securityRecovery": {
+    "securityQuestions": [],
+    "backupCodesSensitivity": "normal",
+    "recoveryNotesSensitivity": "normal"
+  },
+  "willTestaments": {
+    "sensitivity": "normal",
+    "willLocation": "",
+    "trustLocation": "",
+    "executor": "",
+    "executorContact": "",
+    "attorney": "",
+    "attorneyContact": "",
+    "accountant": "",
+    "accountantContact": "",
+    "estateContacts": [],
+    "assets": [],
+    "funeralPreferences": "",
+    "funeralPreferencesSensitivity": "normal",
+    "specialInstructions": "",
+    "specialInstructionsSensitivity": "normal",
+    "generalNotes": "",
+    "generalNotesSensitivity": "normal"
+  },
+  "financial": {
+    "bankAccounts": [],
+    "investments": [],
+    "retirementAccounts": [],
+    "insurancePolicies": [],
+    "loansDebts": [],
+    "creditCards": [],
+    "safeDepositBoxes": [],
+    "financialAdvisors": [],
+    "accountants": [],
+    "residualIncome": [],
+    "cryptocurrency": [],
+    "taxDocuments": []
+  },
+  "notes": [],
+  "home": [],
+  "auditLogs": []
+}
