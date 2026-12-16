@@ -4,7 +4,7 @@ Context for Claude Code. Read this first in every session.
 
 ## Current status
 
-Version 1.3.0 is the latest release and the first public one. Releases from 1.2.0 on are Developer ID signed and notarized, built with `scripts/release-macos.sh`; a plain `npm run tauri build` isn't a release. Phases 1 through 11 are done (see `PLAN.md`, and the `fs-` tags for each phase's end). **Phase 12, the public Mac release as 1.3.0 at `github.com/bravo-pixels/ForwardScribe`, is in progress**; Phase 13 adds Windows and Linux after it. Distribution is direct, from GitHub Releases: no App Store, no auto-update. Settings → About → **Check for Updates** only opens the Releases page in the browser.
+Version 1.3.0 is the latest release and the first public one. Releases from 1.2.0 on are Developer ID signed and notarized, built with `scripts/release-macos.sh`; a plain `npm run tauri build` isn't a release. Phases 1 through 12 are done (see `PLAN.md`, and the `fs-` tags for each phase's end). Phase 12 was the public Mac release, 1.3.0 at `github.com/bravo-pixels/ForwardScribe`. **Phase 13, Windows and Linux, is next and not started.** Distribution is direct, from GitHub Releases: no App Store, no auto-update. Settings → About → **Check for Updates** only opens the Releases page in the browser.
 
 Things that are easy to get wrong: use `confirmAction()` and await it, never `confirm()` (1.2.1); vault saves reuse a session key and are re-applied on top of any save still in progress (`rebaseEdit` in `session-context.tsx`, 1.3.0); vaults can be format 1 (100,000 PBKDF2 rounds) or format 2 (iteration count stored, 600,000 after the opt-in upgrade).
 
