@@ -4,14 +4,15 @@ import { useSession } from '~/lib/session-context';
 import { useLanguage } from '~/lib/language-context';
 
 export function StaleWriteModal() {
-  const { staleWriteBlocked, cancelStaleWrite, reloadVaultAfterStaleWrite } = useSession();
+  const { staleWrite, cancelStaleWrite, reloadVaultAfterStaleWrite } = useSession();
   const { t } = useLanguage();
+  const isMissing = staleWrite === 'missing';
 
   return (
     <Modal
-      isOpen={staleWriteBlocked}
+      isOpen={staleWrite !== null}
       onClose={cancelStaleWrite}
-      title={t('staleWrite.title')}
+      title={isMissing ? t('staleWrite.missingTitle') : t('staleWrite.title')}
       footer={
         <>
           <Button variant="secondary" onClick={cancelStaleWrite}>
@@ -23,7 +24,9 @@ export function StaleWriteModal() {
         </>
       }
     >
-      <p className="text-sm text-gray-700 dark:text-gray-300">{t('staleWrite.description')}</p>
+      <p className="text-sm text-gray-700 dark:text-gray-300">
+        {isMissing ? t('staleWrite.missingDescription') : t('staleWrite.description')}
+      </p>
     </Modal>
   );
 }

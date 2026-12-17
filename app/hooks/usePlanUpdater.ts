@@ -1,11 +1,12 @@
 import { useSession } from '~/lib/session-context';
 import { useToast } from '~/lib/toast-context';
-import { VaultStaleError } from '~/lib/vault-storage';
+import { UnsavedChangesError, VaultStaleError } from '~/lib/vault-storage';
 import type { Plan } from '~/types';
 
 /**
  * Recursively compares an old state and a new state to generate a human-readable list of changes.
- * This function intentionally avoids deep comparison of massive objects and masks sensitive fields.
+ * This function intentionally avoids deep comparison of massive objects, and never records a
+ * field's old or new value: almost any field can hold a secret, and the CSV export isn't encrypted.
  */
 function calculateDiff(oldObj: any, newObj: any, path: string = ''): string[] {
   // If exact match (primitive or exact same reference), no changes
@@ -38,18 +39,7 @@ function calculateDiff(oldObj: any, newObj: any, path: string = ''): string[] {
     return changes;
   }
 
-  // Stringify primitives and truncate if they are excessively long
-  let oldStr = String(oldObj);
-  let newStr = String(newObj);
-  if (oldStr.length > 50) oldStr = oldStr.substring(0, 50) + '...';
-  if (newStr.length > 50) newStr = newStr.substring(0, 50) + '...';
-
-  // Mask security-sensitive strings to prevent them leaking into the audit trail
-  if (path.toLowerCase().includes('password') || path.toLowerCase().includes('passphrase'))
-    return [`${path}: Value changed`];
-
-  // Output standard primitive modification
-  return [`${path}: '${oldStr}' -> '${newStr}'`];
+  return [`${path}: Value changed`];
 }
 
 /**
@@ -89,6 +79,9 @@ export function usePlanUpdater() {
         const errorMessage = error instanceof Error ? error.message : 'Failed to save changes';
         showToast(errorMessage, 'error');
       }
+      // The edit is in the binder and the unsaved-changes banner offers a retry. Throwing
+      // would leave the form open, and saving it again would add the same entry twice.
+      if (error instanceof UnsavedChangesError) return;
       throw error;
     }
   };

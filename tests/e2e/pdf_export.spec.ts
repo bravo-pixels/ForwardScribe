@@ -1,14 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { onboardUser } from './helpers';
-import { savedFiles } from './tauri-mock';
-
-// jsPDF writes each rendered line as a `(text) Tj` operator; pull those back out
-// so the test can assert on what a reader of the printed PDF would see.
-function pdfText(raw: string): string {
-  return [...raw.matchAll(/\(((?:\\.|[^\\)])*)\) Tj/g)]
-    .map(m => m[1].replace(/\\([()\\])/g, '$1'))
-    .join('\n');
-}
+import { dialogMessages, savedFiles, setDialogAnswer } from './tauri-mock';
+import { pdfText } from '../pdf-text';
 
 async function goTo(page: Page, name: RegExp) {
   await page.locator('nav').getByRole('link', { name }).first().click();
@@ -90,5 +83,30 @@ test.describe('PDF export (catastrophic-failure fallback)', () => {
     await expect(page.getByText('Exported PDF document (high-sensitivity content included for 1 of 2 sections)')).toBeVisible();
     await expect(page.getByText('Financial: 1 high-sensitivity item included')).toBeVisible();
     await expect(page.getByText('Security & Recovery: 1 high-sensitivity item excluded').first()).toBeVisible();
+  });
+
+  test('prints names in other alphabets, and asks before saving without a character it cannot print', async ({ page }) => {
+    await onboardUser(page, 'PdfExportPass123!');
+    const addNote = async (title: string) => {
+      await goTo(page, /^Notes/i);
+      await page.getByRole('button', { name: /Add Note/i }).first().click();
+      await page.getByPlaceholder('Note title').fill(title);
+      await page.locator('.fixed').getByRole('button', { name: /Save|Add/ }).last().click();
+      await expect(page.getByText(title)).toBeVisible();
+    };
+    await addNote('Łukasz Żółć, Мария Иванова');
+    await goTo(page, /Export/i);
+    expect(await generatePdf(page)).toContain('Łukasz Żółć, Мария Иванова');
+    expect(await dialogMessages(page)).toEqual([]);
+
+    await addNote('Call 李雷 first');
+    await goTo(page, /Export/i);
+    await setDialogAnswer(page, 'Cancel');
+    await page.getByRole('button', { name: /Generate PDF/i }).click();
+    await expect.poll(async () => (await dialogMessages(page)).at(-1)).toContain('• Call 李雷 first');
+    expect(await savedFiles(page)).toHaveLength(1);
+
+    await setDialogAnswer(page, 'Ok');
+    expect(await generatePdf(page)).toContain('Call □□ first');
   });
 });

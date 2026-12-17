@@ -43,6 +43,64 @@ export async function archivedVaultCount(page: Page): Promise<number> {
   return (await readMockState(page)).archivedVaultCount ?? 0;
 }
 
+// Makes reading the vault fail the way vault.rs reports it, or work again with null.
+export async function setVaultReadError(page: Page, error: { reason: string; message: string } | null): Promise<void> {
+  await page.evaluate(value => {
+    const state = JSON.parse(localStorage.getItem('__tauri_mock_state__') ?? '{}');
+    state.vaultReadError = value;
+    localStorage.setItem('__tauri_mock_state__', JSON.stringify(state));
+  }, error);
+}
+
+// Makes writing the vault fail with this message, or work again with null.
+export async function setVaultWriteError(page: Page, message: string | null): Promise<void> {
+  await page.evaluate(value => {
+    const state = JSON.parse(localStorage.getItem('__tauri_mock_state__') ?? '{}');
+    state.vaultWriteError = value;
+    localStorage.setItem('__tauri_mock_state__', JSON.stringify(state));
+  }, message);
+}
+
+// Leaves a copy of the vault as it is now next to it, like a sync tool does.
+// The app notices when the window is next focused.
+export async function addConflictCopy(page: Page, filename: string): Promise<void> {
+  await page.evaluate(name => {
+    const state = JSON.parse(localStorage.getItem('__tauri_mock_state__') ?? '{}');
+    state.conflicts = { ...state.conflicts, [name]: state.vaultBytesBase64 };
+    localStorage.setItem('__tauri_mock_state__', JSON.stringify(state));
+  }, filename);
+}
+
+// Puts other contents in vault.enc, as a sync tool does, and returns what was there.
+export async function replaceVault(page: Page, change: (bytes: Buffer) => Buffer): Promise<Buffer> {
+  const before = Buffer.from((await readMockState(page)).vaultBytesBase64, 'base64');
+  await page.evaluate(value => {
+    const state = JSON.parse(localStorage.getItem('__tauri_mock_state__') ?? '{}');
+    state.vaultBytesBase64 = value;
+    localStorage.setItem('__tauri_mock_state__', JSON.stringify(state));
+  }, change(Buffer.from(before)).toString('base64'));
+  return before;
+}
+
+export async function focusWindow(page: Page): Promise<void> {
+  await page.evaluate(() => (window as unknown as { __mockEmit__: (event: string) => void }).__mockEmit__('tauri://focus'));
+}
+
+// Asks the window to close, as the red button does. Tauri leaves the rest to the app.
+export async function requestClose(page: Page): Promise<void> {
+  await page.evaluate(() => (window as unknown as { __mockEmit__: (event: string) => void }).__mockEmit__('tauri://close-requested'));
+}
+
+// Whether the app has let the window close.
+export async function windowIsClosed(page: Page): Promise<boolean> {
+  return (await readMockState(page)).windowDestroyed === true;
+}
+
+// Whether the vault on the mocked disk is stored encrypted (byte 1 of vault.enc).
+export async function vaultIsEncryptedOnDisk(page: Page): Promise<boolean> {
+  return Buffer.from((await readMockState(page)).vaultBytesBase64, 'base64')[1] === 1;
+}
+
 export async function installTauriMock(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const STORAGE_KEY = '__tauri_mock_state__';
@@ -50,14 +108,17 @@ export async function installTauriMock(page: Page): Promise<void> {
     interface MockState {
       vaultDir: string | null;
       vaultBytesBase64: string;
-      vaultWritten: boolean;
-      vaultMtime: number;
       providerName: string | null;
       providerTipShown: boolean;
       savedFiles: MockSavedFile[];
       dialogAnswer: 'Ok' | 'Cancel';
       dialogMessages: string[];
       archivedVaultCount: number;
+      vaultReadError?: { reason: string; message: string } | null;
+      vaultWriteError?: string | null;
+      conflicts?: Record<string, string>;
+      windowDestroyed?: boolean;
+      vaultEncrypted?: boolean;
     }
 
     interface MockSavedFile {
@@ -69,8 +130,6 @@ export async function installTauriMock(page: Page): Promise<void> {
       return {
         vaultDir: null,
         vaultBytesBase64: '',
-        vaultWritten: false,
-        vaultMtime: 0,
         providerName: null,
         providerTipShown: false,
         savedFiles: [],
@@ -119,7 +178,24 @@ export async function installTauriMock(page: Page): Promise<void> {
       return new Uint8Array(0);
     }
 
-    async function mockInvoke(cmd: string, args?: any): Promise<unknown> {
+    // The same check vault.rs makes just before it replaces the vault.
+    async function checkExpectedVault(options?: { headers?: Record<string, string> }): Promise<void> {
+      const disk = base64ToBytes(loadState().vaultBytesBase64);
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', disk as BufferSource));
+      const hash = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
+      if (options?.headers?.['expected-vault'] !== (disk.length ? hash : 'none')) {
+        throw { reason: 'changed', message: 'The vault was changed on another device since it was opened' };
+      }
+    }
+
+    const callbacks: ((event: unknown) => void)[] = [];
+    const listeners: { event: string; callback: (event: unknown) => void }[] = [];
+    (window as unknown as { __mockEmit__: unknown }).__mockEmit__ = (event: string) =>
+      listeners.filter((listener) => listener.event === event).forEach((listener) => listener.callback({ event, payload: null }));
+
+    async function mockInvoke(cmd: string, args?: any, options?: any): Promise<unknown> {
+      if (cmd === 'write_vault') await checkExpectedVault(options);
+      if (cmd === 'clear_vault') await checkExpectedVault({ headers: { 'expected-vault': args.expected } });
       const state = loadState();
 
       switch (cmd) {
@@ -139,6 +215,12 @@ export async function installTauriMock(page: Page): Promise<void> {
           state.providerName = args.providerName ?? null;
           saveState(state);
           return null;
+        case 'get_vault_encrypted':
+          return state.vaultEncrypted ?? null;
+        case 'set_vault_encrypted':
+          state.vaultEncrypted = args.encrypted;
+          saveState(state);
+          return null;
         case 'get_provider_tip_shown':
           return state.providerTipShown;
         case 'set_provider_tip_shown':
@@ -146,20 +228,40 @@ export async function installTauriMock(page: Page): Promise<void> {
           saveState(state);
           return null;
         case 'read_vault':
+          if (state.vaultReadError) throw state.vaultReadError;
           return base64ToBytes(state.vaultBytesBase64).buffer;
+        case 'create_vault':
         case 'write_vault': {
+          if (cmd === 'create_vault' && state.vaultBytesBase64) {
+            throw 'There is already a binder in this folder';
+          }
+          if (state.vaultWriteError) throw { reason: 'other', message: state.vaultWriteError };
           const bytes = extractWriteBytes(args);
           state.vaultBytesBase64 = bytesToBase64(bytes);
-          state.vaultWritten = true;
-          state.vaultMtime += 1;
           saveState(state);
           return null;
         }
-        case 'vault_mtime':
-          return state.vaultWritten ? state.vaultMtime : null;
+        case 'clear_vault':
+          state.vaultBytesBase64 = '';
+          state.archivedVaultCount += 1;
+          saveState(state);
+          return null;
         case 'list_conflicts':
-          return [];
+          return Object.entries(state.conflicts ?? {}).map(([filename, bytes]) => ({ filename, mtime: 1753236359, size: bytes.length }));
         case 'resolve_conflict':
+          if (args.keep !== 'vault.enc') state.vaultBytesBase64 = state.conflicts![args.keep];
+          state.conflicts = {};
+          saveState(state);
+          return null;
+        case 'plugin:event|listen':
+          listeners.push({ event: args.event, callback: callbacks[args.handler] });
+          return listeners.length - 1;
+        case 'plugin:event|unlisten':
+          delete listeners[args.eventId];
+          return null;
+        case 'plugin:window|destroy':
+          state.windowDestroyed = true;
+          saveState(state);
           return null;
         case 'open_rejected_folder':
           return null;
@@ -188,9 +290,11 @@ export async function installTauriMock(page: Page): Promise<void> {
       }
     }
 
+    (window as unknown as { __TAURI_EVENT_PLUGIN_INTERNALS__: unknown }).__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
     (window as unknown as { __TAURI_INTERNALS__: unknown }).__TAURI_INTERNALS__ = {
-      invoke: (cmd: string, args?: unknown) => mockInvoke(cmd, args),
-      transformCallback: () => 0,
+      invoke: (cmd: string, args?: unknown, options?: unknown) => mockInvoke(cmd, args, options),
+      transformCallback: (callback: (event: unknown) => void) => callbacks.push(callback) - 1,
+      metadata: { currentWindow: { label: 'main' }, currentWebview: { windowLabel: 'main', label: 'main' } },
       unregisterCallback: () => {},
       convertFileSrc: (path: string) => path,
     };

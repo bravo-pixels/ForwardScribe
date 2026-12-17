@@ -45,10 +45,8 @@ vi.mock('~/lib/confirm-action', () => ({
 }));
 
 const mockArchiveVault = vi.fn();
-const mockFlush = vi.fn();
 vi.mock('~/lib/vault-storage', () => ({
   archiveVault: () => mockArchiveVault(),
-  flushPendingVaultWrite: () => mockFlush(),
 }));
 
 const mockMessage = vi.fn();
@@ -59,10 +57,14 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({
 const mockSavePlan = vi.fn();
 let currentPlan: Plan;
 let currentVaultIterations: number | null = null;
+let currentIsEncrypted = true;
+let currentHasUnsavedChanges = false;
+// The binder's own passphrase, which a backup may always use. Null if it isn't encrypted.
+let currentPassphrase: string | null = 'passphrase';
 
 vi.mock('~/lib/session-context', async () => {
   const actual = await vi.importActual<typeof import('~/lib/session-context')>('~/lib/session-context');
-  return { ...actual, useSession: () => ({ plan: currentPlan, savePlan: mockSavePlan, vaultIterations: currentVaultIterations }) };
+  return { ...actual, useSession: () => ({ plan: currentPlan, isEncrypted: currentIsEncrypted, savePlan: mockSavePlan, hasUnsavedChanges: currentHasUnsavedChanges, vaultIterations: currentVaultIterations, isCurrentPassphrase: (passphrase: string) => passphrase === currentPassphrase }) };
 });
 
 function planWithHighContent(): Plan {
@@ -127,7 +129,16 @@ describe('Export: per-section high-sensitivity summary', () => {
 
     fireEvent.click(screen.getByText('export.generatePDF'));
     await waitFor(() => expect(mockSavePlan).toHaveBeenCalledTimes(1));
-    expect(mockGeneratePDF).toHaveBeenCalledWith(currentPlan, { financial: true });
+    expect(mockGeneratePDF).toHaveBeenCalledWith(currentPlan, { financial: true }, expect.any(Function));
+  });
+
+  it('warns that the PDF has no password, and says how to handle it', () => {
+    render(<Export />);
+
+    expect(screen.getByText(/export\.pdfWarningText/)).toBeInTheDocument();
+    for (const item of [1, 2, 3, 4]) {
+      expect(screen.getByText(`export.pdfHandling${item}`)).toBeInTheDocument();
+    }
   });
 
   it('logs the per-section choice as structured audit detail', async () => {
@@ -147,6 +158,25 @@ describe('Export: per-section high-sensitivity summary', () => {
     ]);
   });
 
+  it('says what cannot be printed, shortened to fit a dialog, and records nothing if not saved', async () => {
+    mockConfirmAction.mockResolvedValue(false);
+    mockGeneratePDF.mockImplementation((_plan, _inclusions, confirm) => confirm({
+      characters: ['李', '雷'],
+      passages: ['x'.repeat(61), ...Array.from({ length: 6 }, (_, i) => `passage\n${i}`)],
+    }));
+    render(<Export />);
+    fireEvent.click(screen.getByText('export.generatePDF'));
+
+    await waitFor(() => expect(mockConfirmAction).toHaveBeenCalledOnce());
+    const text = mockConfirmAction.mock.calls[0][0];
+    expect(text).toContain('李 雷');
+    expect(text).toContain(`• ${'x'.repeat(60)}…`);
+    expect(text).toContain('• passage 3');
+    expect(text).not.toContain('• passage 4');
+    expect(text).toContain('export.unprintable.more');
+    expect(mockSavePlan).not.toHaveBeenCalled();
+  });
+
   it('logs that there was no high-sensitivity content to decide on', async () => {
     currentPlan = createEmptyPlan('Test', false);
     render(<Export />);
@@ -157,7 +187,7 @@ describe('Export: per-section high-sensitivity summary', () => {
     expect(action).toBe('export_pdf');
     expect(details).toBe('Exported PDF document (no high-sensitivity content)');
     expect(changes).toBeUndefined();
-    expect(mockGeneratePDF).toHaveBeenCalledWith(currentPlan, {});
+    expect(mockGeneratePDF).toHaveBeenCalledWith(currentPlan, {}, expect.any(Function));
   });
 });
 
@@ -169,15 +199,14 @@ describe('Export: restoring a backup', () => {
     mockConfirmAction.mockResolvedValue(true);
     mockArchiveVault.mockResolvedValue(undefined);
     mockSavePlan.mockResolvedValue(undefined);
-    mockFlush.mockResolvedValue(true);
     mockMessage.mockResolvedValue('Ok');
   });
 
-  const startImport = (backup: unknown = { version: 1, data: { encrypted: true } }) => {
+  const startImport = (backup: unknown = { version: 1, data: { encrypted: true } }, passphrase = 'passphrase') => {
     fireEvent.click(screen.getByText('export.selectBackupFile'));
     const file = { name: 'backup.json', text: async () => JSON.stringify(backup) };
     fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [file] } });
-    fireEvent.change(document.querySelector('input[type="password"]')!, { target: { value: 'passphrase' } });
+    fireEvent.change(document.querySelector('input[type="password"]')!, { target: { value: passphrase } });
     fireEvent.click(screen.getByText('export.modal.import'));
   };
 
@@ -214,6 +243,61 @@ describe('Export: restoring a backup', () => {
     expect(mockDecryptPlan).not.toHaveBeenCalled();
   });
 
+  const oldBackup = {
+    id: 'p', title: 'Old', createdAt: 'date', updatedAt: 'date', contacts: [{ id: 'c1', name: 'Ana' }],
+    notificationPlan: { orderedContactIds: [] }, access: {}, accounts: {}, documents: [], emergency: {}, willTestaments: {},
+  };
+
+  it('low: tries both forms of an accented passphrase', async () => {
+    mockDecryptPlan.mockImplementation(async (_: unknown, passphrase: string) => {
+      if (passphrase !== 'caf\u00e9') throw new Error('Incorrect passphrase or corrupted data');
+      return createEmptyPlan('Restored', false);
+    });
+    render(<Export />);
+    startImport(undefined, 'cafe\u0301');
+    await waitFor(() => expect(mockSavePlan).toHaveBeenCalledTimes(1));
+  });
+
+  it('15: fills in what an old backup lacks, so the binder and its PDF work', async () => {
+    const { generatePDF } = await vi.importActual<typeof import('~/lib/pdf-generator')>('~/lib/pdf-generator');
+    mockDecryptPlan.mockResolvedValue({
+      ...oldBackup,
+      auditLogs: [{ id: 'l', action: 'user_update', details: 'x', timestamp: 'date', changes: ["access.twoFANotes: 'a' -> 'b'"] }],
+    });
+    render(<Export />);
+    startImport();
+
+    await waitFor(() => expect(mockSavePlan).toHaveBeenCalledTimes(1));
+    const restored = mockSavePlan.mock.calls[0][0];
+    expect(restored.access.devices).toEqual([]);
+    expect(restored.contacts[0]).toMatchObject({ name: 'Ana', sensitivity: 'normal' });
+    expect(restored.auditLogs[0].changes).toEqual(['access.twoFANotes: Value changed']);
+    mockSaveFileAs.mockResolvedValue(true);
+    await expect(generatePDF(restored, {}, async () => true)).resolves.toBe(true);
+  });
+
+  it('15: refuses a backup with the old will layout, and changes nothing', async () => {
+    const { willTestaments: _, ...withoutWill } = oldBackup;
+    mockDecryptPlan.mockResolvedValue({ ...withoutWill, estatePlanning: { executor: 'Ana' } });
+    render(<Export />);
+    startImport();
+
+    expect(await screen.findAllByText(/old format/)).not.toHaveLength(0);
+    expect(mockConfirmAction).not.toHaveBeenCalled();
+    expect(mockArchiveVault).not.toHaveBeenCalled();
+    expect(mockSavePlan).not.toHaveBeenCalled();
+  });
+
+  it('15: refuses a damaged backup before asking anything', async () => {
+    mockDecryptPlan.mockResolvedValue({ ...oldBackup, access: { devices: 'not a list' } });
+    render(<Export />);
+    startImport();
+
+    expect(await screen.findAllByText('export.errors.invalidBackupFormat')).not.toHaveLength(0);
+    expect(mockConfirmAction).not.toHaveBeenCalled();
+    expect(mockArchiveVault).not.toHaveBeenCalled();
+  });
+
   it('asks first, keeps a copy of the current vault, then replaces it', async () => {
     render(<Export />);
     startImport();
@@ -230,21 +314,49 @@ describe('Export: restoring a backup', () => {
     startImport();
 
     await waitFor(() => expect(mockMessage).toHaveBeenCalledTimes(1));
-    expect(mockFlush.mock.invocationCallOrder[0]).toBeLessThan(mockMessage.mock.invocationCallOrder[0]);
+    expect(mockSavePlan.mock.invocationCallOrder[0]).toBeLessThan(mockMessage.mock.invocationCallOrder[0]);
     expect(mockMessage).toHaveBeenCalledWith(
       'export.restoreCompleteMessage({"file":"backup.json"})',
       { title: 'export.restoreCompleteTitle', kind: 'info' }
     );
   });
 
+  it('says the binder is still unencrypted after a restore into an unencrypted one', async () => {
+    currentIsEncrypted = false;
+    try {
+      render(<Export />);
+      startImport();
+
+      expect(await screen.findByText('export.importSuccess export.restoredUnencrypted')).toBeInTheDocument();
+      await waitFor(() => expect(mockMessage).toHaveBeenCalledTimes(1));
+      expect(mockMessage.mock.calls[0][0]).toContain('export.restoredUnencrypted');
+    } finally {
+      currentIsEncrypted = true;
+    }
+  });
+
   it('reports a failure, and never says complete, when the restore cannot be written', async () => {
-    mockFlush.mockResolvedValue(false);
+    mockSavePlan.mockRejectedValue(new Error('disk full'));
     render(<Export />);
     startImport();
 
     expect((await screen.findAllByText('export.errors.restoreNotSaved')).length).toBeGreaterThan(0);
     expect(mockMessage).not.toHaveBeenCalled();
     expect(screen.queryByText('export.importSuccess')).not.toBeInTheDocument();
+  });
+
+  it('refuses to restore over changes that are not saved yet', async () => {
+    currentHasUnsavedChanges = true;
+    try {
+      render(<Export />);
+      startImport();
+
+      expect((await screen.findAllByText('export.errors.unsavedChanges')).length).toBeGreaterThan(0);
+      expect(mockArchiveVault).not.toHaveBeenCalled();
+      expect(mockSavePlan).not.toHaveBeenCalled();
+    } finally {
+      currentHasUnsavedChanges = false;
+    }
   });
 
   it('still confirms on the page if the completion dialog cannot be shown', async () => {
@@ -355,6 +467,43 @@ describe('Export: only a file that was actually written counts as exported', () 
     expect(mockSaveFileAs).not.toHaveBeenCalled();
   });
 
+  it('13: refuses a weak passphrase for a backup', async () => {
+    render(<Export />);
+    fireEvent.click(screen.getByText('export.createBackup'));
+    for (const [passphrase, problem] of [['kestrel-fig', 'tooShort'], ['Password1234!', 'tooCommon']]) {
+      fillBackupPassphrases(passphrase, passphrase);
+      fireEvent.click(screen.getByText('export.modal.export'));
+      // The hint under the field, and the error.
+      expect((await screen.findAllByText(new RegExp(`^passphrase\\.${problem}`))).length).toBeGreaterThan(1);
+    }
+    expect(mockEncryptPlan).not.toHaveBeenCalled();
+    expect(mockSaveFileAs).not.toHaveBeenCalled();
+  });
+
+  it("13: accepts the binder's own passphrase for a backup, however short, without criticizing it", async () => {
+    mockSaveFileAs.mockResolvedValue(true);
+    render(<Export />);
+    fireEvent.click(screen.getByText('export.createBackup'));
+    fillBackupPassphrases('passphrase', 'passphrase');
+    expect(screen.queryByText(/^passphrase\./)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('export.modal.export'));
+    await waitFor(() => expect(mockEncryptPlan).toHaveBeenCalledTimes(1));
+  });
+
+  it('13: makes no such exception when the binder is not encrypted', async () => {
+    currentPassphrase = null;
+    try {
+      render(<Export />);
+      fireEvent.click(screen.getByText('export.createBackup'));
+      fillBackupPassphrases('passphrase', 'passphrase');
+      fireEvent.click(screen.getByText('export.modal.export'));
+      expect((await screen.findAllByText(/^passphrase\.tooShort/)).length).toBeGreaterThan(1);
+      expect(mockEncryptPlan).not.toHaveBeenCalled();
+    } finally {
+      currentPassphrase = 'passphrase';
+    }
+  });
+
   it('lets each backup passphrase field be revealed', () => {
     render(<Export />);
     fireEvent.click(screen.getByText('export.createBackup'));
@@ -412,6 +561,16 @@ describe('Export: only a file that was actually written counts as exported', () 
     expect(mockSavePlan).not.toHaveBeenCalled();
   });
 
+  it('does not call a saved PDF a failure when only its log entry could not be saved', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockSavePlan.mockRejectedValue(new Error('disk full'));
+    render(<Export />);
+    fireEvent.click(screen.getByText('export.generatePDF'));
+
+    expect(await screen.findByText('export.success.pdfExported')).toBeInTheDocument();
+    expect(screen.queryByText('export.errors.pdfFailed')).not.toBeInTheDocument();
+  });
+
   it('makes a version 1 backup from a vault that has not been upgraded, so 1.2.1 can restore it', async () => {
     currentVaultIterations = 100000;
     render(<Export />);
@@ -431,6 +590,19 @@ describe('Export: only a file that was actually written counts as exported', () 
     expect(mockEncryptPlan).toHaveBeenCalledWith(currentPlan, 'passphrase', 600000);
     expect(JSON.parse(new TextDecoder().decode(mockSaveFileAs.mock.calls[0][1])).version).toBe(2);
     currentVaultIterations = null;
+  });
+
+  // Both ends of the day, so the UTC date is wrong for one of them in any other time zone.
+  it.each([[0, 5], [23, 55]])('names the backup after the local date at %i:%i', async (hour, minute) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 0, 9, hour, minute) });
+    try {
+      render(<Export />);
+      await createBackup();
+      await waitFor(() => expect(mockSaveFileAs).toHaveBeenCalled());
+      expect(mockSaveFileAs.mock.calls[0][0]).toBe('forwardscribe-encrypted-2026-01-09.json');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('offers the encrypted backup through Save As, then confirms and records it', async () => {

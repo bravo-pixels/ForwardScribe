@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { encryptPlan, decryptPlan, encryptPlanRaw, decryptPlanRaw, calculatePassphraseStrength, bytesToBase64, base64ToBytes, PBKDF2_ITERATIONS_LEGACY, PBKDF2_ITERATIONS_CURRENT } from '~/lib/crypto';
+import { encryptPlan, decryptPlan, encryptPlanRaw, decryptPlanRaw, bytesToBase64, base64ToBytes, PBKDF2_ITERATIONS_LEGACY, PBKDF2_ITERATIONS_CURRENT } from '~/lib/crypto';
 import type { Plan } from '~/types';
 
 const mockPlan: Plan = {
@@ -88,30 +88,6 @@ describe('Cryptography (crypto.ts)', () => {
       const decrypted = await decryptPlanRaw(raw, passphrase);
 
       expect(decrypted).toEqual(planWithAttachment);
-    });
-  });
-
-  describe('calculatePassphraseStrength', () => {
-    it('should correctly calculate weak strength', () => {
-      const result = calculatePassphraseStrength('weak');
-      expect(result.label).toBe('Weak');
-      expect(result.score).toBeLessThan(5);
-      expect(result.feedback.length).toBeGreaterThan(0);
-    });
-
-    it('should correctly calculate strong strength', () => {
-      const result = calculatePassphraseStrength('VeryStrongP@ssw0rd!');
-      expect(result.label).toBe('Strong');
-      expect(result.score).toBeGreaterThanOrEqual(7);
-      expect(result.feedback).toEqual([]);
-    });
-
-    it('should provide specific feedback for missing requirements', () => {
-      const noNumbers = calculatePassphraseStrength('VeryStrongPassword!');
-      expect(noNumbers.feedback).toContain('Include numbers');
-
-      const noSpecial = calculatePassphraseStrength('VeryStrongPassword123');
-      expect(noSpecial.feedback).toContain('Include special characters');
     });
   });
 

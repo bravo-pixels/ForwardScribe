@@ -7,6 +7,8 @@ vi.mock('~/lib/language-context', () => ({
   useLanguage: () => ({ t: (key: string) => key }),
 }));
 
+vi.mock('~/lib/toast-context', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
+
 vi.mock('~/lib/session-context', () => ({
   useSession: () => ({
     isLocked: false,

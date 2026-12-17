@@ -19,7 +19,8 @@ export default function AuditLogView() {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterAction, setFilterAction] = useState('all');
 
-  if (!plan) return null;
+  // Not null: AppLayout is what goes to the unlock screen when the app locks by itself.
+  if (!plan) return <AppLayout>{null}</AppLayout>;
 
   const logs = [...(plan.auditLogs || [])].sort(
     (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()

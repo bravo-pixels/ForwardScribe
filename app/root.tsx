@@ -13,6 +13,7 @@ import { SessionProvider } from "./lib/session-context";
 import { ToastProvider } from "./lib/toast-context";
 import { LanguageProvider } from "./lib/language-context";
 import { ThemeProvider } from "./lib/theme-context";
+import { CloseGuard } from "./components/CloseGuard";
 import { ConflictGate } from "./components/ConflictGate";
 
 const THEME_INIT_SCRIPT = `(function() {
@@ -57,6 +58,7 @@ export default function App() {
     <ThemeProvider>
       <LanguageProvider>
         <SessionProvider>
+          <CloseGuard />
           <ToastProvider>
             <ConflictGate>
               <Outlet />

@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Button } from './Button';
-import { resolveConflict, type ConflictFile } from '~/lib/vault-storage';
+import { VAULT_FILENAME, type ConflictFile } from '~/lib/vault-storage';
+import { useSession } from '~/lib/session-context';
+import { confirmAction } from '~/lib/confirm-action';
 import { useLanguage } from '~/lib/language-context';
 
 interface ConflictResolutionScreenProps {
   conflicts: ConflictFile[];
   onResolved: () => void;
 }
-
-const CANONICAL_FILENAME = 'vault.enc';
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -19,8 +19,9 @@ function formatSize(bytes: number): string {
 
 export function ConflictResolutionScreen({ conflicts, onResolved }: ConflictResolutionScreenProps) {
   const { t } = useLanguage();
-  const options = [{ filename: CANONICAL_FILENAME, mtime: null, size: null } as const, ...conflicts];
-  const [selected, setSelected] = useState<string>(conflicts[0]?.filename ?? CANONICAL_FILENAME);
+  const { hasUnsavedChanges, resolveVaultConflict } = useSession();
+  const options = [{ filename: VAULT_FILENAME, mtime: null, size: null } as const, ...conflicts];
+  const [selected, setSelected] = useState<string>(conflicts[0]?.filename ?? VAULT_FILENAME);
   const [resolving, setResolving] = useState(false);
   const [error, setError] = useState('');
 
@@ -31,9 +32,10 @@ export function ConflictResolutionScreen({ conflicts, onResolved }: ConflictReso
     try {
       const reject = options
         .map((option) => option.filename)
-        .filter((filename) => filename !== selected && filename !== CANONICAL_FILENAME);
-      await resolveConflict(selected, reject);
-      onResolved();
+        .filter((filename) => filename !== selected && filename !== VAULT_FILENAME);
+      const isResolved = await resolveVaultConflict(selected, reject, async () => await confirmAction(t('conflict.discardConfirm')));
+      if (isResolved) onResolved();
+      else setResolving(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('conflict.errorGeneric'));
       setResolving(false);
@@ -50,6 +52,12 @@ export function ConflictResolutionScreen({ conflicts, onResolved }: ConflictReso
             <p className="text-sm text-gray-600 dark:text-gray-400 mt-2">{t('conflict.description')}</p>
           </div>
         </div>
+
+        {hasUnsavedChanges && (
+          <div role="alert" className="p-3 bg-yellow-50 dark:bg-yellow-950 border border-yellow-200 dark:border-yellow-800 rounded-lg text-sm text-yellow-800 dark:text-yellow-200">
+            {t('conflict.unsavedNote')}
+          </div>
+        )}
 
         <div className="space-y-3">
           {options.map((file) => (
@@ -70,7 +78,7 @@ export function ConflictResolutionScreen({ conflicts, onResolved }: ConflictReso
               />
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-mono text-gray-900 dark:text-gray-100 break-all">{file.filename}</p>
-                {file.filename === CANONICAL_FILENAME ? (
+                {file.filename === VAULT_FILENAME ? (
                   <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{t('conflict.currentVersion')}</p>
                 ) : (
                   <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">

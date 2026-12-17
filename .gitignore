@@ -107,4 +107,6 @@ playwright/.cache/
 # repo tree (e.g. a vault dir accidentally pointed at a checkout during testing).
 vault.enc
 vault*.enc
+# Made-up test data, opened by the tests.
+!tests/fixtures/vault-format-1.enc
 rejected/

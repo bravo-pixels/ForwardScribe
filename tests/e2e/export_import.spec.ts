@@ -8,6 +8,7 @@ test.describe('Export and Import', () => {
 
     // 1. Onboard and set up data
     await onboardUser(page, 'ExportPass123!');
+    await page.setViewportSize({ width: 1200, height: 600 });
 
     // 2. Navigate to Settings or Export page
     const settingsLink = page.locator('nav').getByRole('link').filter({ hasText: /Settings|Export/i }).first();
@@ -28,6 +29,8 @@ test.describe('Export and Import', () => {
     await expect.poll(async () => (await savedFiles(page)).length).toBe(1);
     const [backup] = await savedFiles(page);
     expect(backup.suggestedName).toContain('.json');
+    // The button is near the bottom of the page, and the message is at the top.
+    await expect(page.getByText('Encrypted backup exported successfully')).toBeInViewport();
 
     // 4. To fully test restore, we ideally wipe IDB and reload, but Playwright Contexts do this naturally.
     // In this test, we verify the JSON structure instead of a full restore since file picker inputs are complex
@@ -54,7 +57,7 @@ test.describe('Export and Import', () => {
     // Accepting it keeps a copy of the current vault, then replaces it.
     await setDialogAnswer(page, 'Ok');
     await importButton.click();
-    await expect(page.getByText(/Backup restored/i)).toBeVisible();
+    await expect(page.getByText(/Backup restored/i)).toBeInViewport();
     expect(await archivedVaultCount(page)).toBe(1);
     await expect.poll(async () => (await dialogMessages(page)).at(-1)).toContain('restored from backup.json');
   });

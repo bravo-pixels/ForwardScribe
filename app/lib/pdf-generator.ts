@@ -1,5 +1,7 @@
-import jsPDF from 'jspdf';
+import type jsPDF from 'jspdf';
 import type { AccountStatus, LocationType, Plan, SensitivityLevel, SocialMediaDisposition } from '~/types';
+import { localDateStamp } from './local-date';
+import { createDocument, loadPdfFonts, toPrintable, type PdfFonts } from './pdf-fonts';
 import { saveFileAs } from './save-file';
 
 // The top-level Plan sections whose content carries export sensitivity. Every
@@ -37,17 +39,39 @@ const LOCATION_TYPE_LABELS: Record<LocationType, string> = { physical: 'Physical
 
 const isIncludedBy = (includeHigh: boolean, sensitivity?: SensitivityLevel) => sensitivity !== 'high' || includeHigh;
 
-// Resolves to whether the PDF was saved; false means the user canceled Save As.
-export async function generatePDF(plan: Plan, inclusions: HighSensitivityInclusions = {}): Promise<boolean> {
-  const timestamp = new Date().toISOString().split('T')[0];
+// Text the PDF's font has no characters for. It prints with a placeholder in their place.
+export interface UnprintableText {
+  characters: string[];
+  // The text they're in, as the user entered it, in the order it prints.
+  passages: string[];
+}
+
+// Resolves to whether the PDF was saved; false means the user canceled Save As, or chose not
+// to save once confirmUnprintable told them what won't print.
+export async function generatePDF(
+  plan: Plan,
+  inclusions: HighSensitivityInclusions,
+  confirmUnprintable: (unprintable: UnprintableText) => Promise<boolean>
+): Promise<boolean> {
+  const { doc, unprintable } = buildPDF(plan, inclusions, await loadPdfFonts());
+  if (unprintable.characters.length > 0 && !(await confirmUnprintable(unprintable))) return false;
+
+  const timestamp = localDateStamp();
   const filename = `forwardscribe-${timestamp}.pdf`;
 
-  return saveFileAs(filename, new Uint8Array(buildPDF(plan, inclusions).output('arraybuffer')));
+  return saveFileAs(filename, new Uint8Array(doc.output('arraybuffer')));
 }
 
 // Builds the document without saving it, so tests can inspect the rendered output.
-export function buildPDF(plan: Plan, inclusions: HighSensitivityInclusions = {}): jsPDF {
-  const doc = new jsPDF();
+export function buildPDF(
+  plan: Plan,
+  inclusions: HighSensitivityInclusions,
+  fonts: PdfFonts | null
+): { doc: jsPDF; unprintable: UnprintableText } {
+  const { doc, font } = createDocument(fonts);
+  doc.setFont(font.family, 'normal');
+  const unprintableCharacters = new Set<string>();
+  const unprintablePassages = new Set<string>();
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 20;
@@ -68,12 +92,16 @@ export function buildPDF(plan: Plan, inclusions: HighSensitivityInclusions = {})
 
   // Wrapped text is written one line at a time, breaking pages as needed, so a
   // long free-text field can never run off the bottom of a page.
-  const writeWrapped = (text: string, x: number, width: number) => {
-    const lines: string[] = doc.splitTextToSize(text, width);
+  const writeWrapped = (text: string, x: number, width: number, lineHeight: number = 5) => {
+    const printable = toPrintable(text, font, (char) => {
+      unprintableCharacters.add(char);
+      unprintablePassages.add(text);
+    });
+    const lines: string[] = doc.splitTextToSize(printable, width);
     lines.forEach(line => {
-      checkPageBreak(5);
+      checkPageBreak(lineHeight);
       doc.text(line, x, yPosition);
-      yPosition += 5;
+      yPosition += lineHeight;
     });
   };
 
@@ -85,7 +113,7 @@ export function buildPDF(plan: Plan, inclusions: HighSensitivityInclusions = {})
     yPosition += 10;
     checkPageBreak();
     doc.setFontSize(18);
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(font.family, 'normal');
     doc.text(title, margin, yPosition);
     yPosition += 10;
     doc.setFontSize(11);
@@ -99,18 +127,18 @@ export function buildPDF(plan: Plan, inclusions: HighSensitivityInclusions = {})
   const subheading = (title: string) => {
     checkPageBreak();
     sectionHasContent = true;
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(font.family, 'bold');
     doc.text(title, margin + 5, yPosition);
     yPosition += 6;
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(font.family, 'normal');
   };
 
   const entry = (title: string) => {
     checkPageBreak();
     sectionHasContent = true;
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(font.family, 'bold');
     writeWrapped(`• ${title}`, margin + 10, contentWidth - 10);
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(font.family, 'normal');
   };
 
   const detail = (label: string, value: string | number | undefined | null) => {
@@ -174,13 +202,13 @@ export function buildPDF(plan: Plan, inclusions: HighSensitivityInclusions = {})
   yPosition += 12;
 
   doc.setFontSize(16);
-  doc.text(plan.title, margin, yPosition);
-  yPosition += 10;
+  writeWrapped(plan.title, margin, contentWidth, 7);
+  yPosition += 3;
 
   doc.setFontSize(10);
   doc.setTextColor(100);
-  doc.text(`Generated: ${new Date().toLocaleDateString()}`, margin, yPosition);
-  yPosition += 15;
+  writeWrapped(`Generated: ${new Date().toLocaleDateString()}`, margin, contentWidth);
+  yPosition += 10;
 
   doc.setTextColor(0);
   doc.setFontSize(18);
@@ -192,10 +220,10 @@ export function buildPDF(plan: Plan, inclusions: HighSensitivityInclusions = {})
   if (first24Hours.length > 0) {
     first24Hours.forEach((item, i) => {
       checkPageBreak();
-      doc.setFont('helvetica', 'bold');
+      doc.setFont(font.family, 'bold');
       doc.text(`${i + 1}. ${item.title}`, margin + 5, yPosition);
       yPosition += 6;
-      doc.setFont('helvetica', 'normal');
+      doc.setFont(font.family, 'normal');
       writeWrapped(item.description, margin + 10, contentWidth - 10);
       yPosition += 5;
     });
@@ -540,7 +568,7 @@ export function buildPDF(plan: Plan, inclusions: HighSensitivityInclusions = {})
     });
   });
 
-  return doc;
+  return { doc, unprintable: { characters: [...unprintableCharacters], passages: [...unprintablePassages] } };
 }
 
 const countHigh = (items: { sensitivity?: SensitivityLevel }[] | undefined) =>

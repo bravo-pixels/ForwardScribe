@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { usePlanUpdater } from '~/hooks/usePlanUpdater';
+import { UnsavedChangesError } from '~/lib/vault-storage';
 import type { Plan } from '~/types';
 
 // Mock dependencies
@@ -13,6 +14,7 @@ vi.mock('~/lib/session-context', () => ({
       version: 1,
       id: 'old-plan',
       contacts: [{ id: '1', name: 'John Doe', relationship: 'Friend' }],
+      securityRecovery: { backupCodes: 'OLD-1111', recoveryNotes: 'old hint', recoveryNotesSensitivity: 'normal' },
       updatedAt: '2026-03-09T00:00:00.000Z',
       auditLogs: []
     } as unknown as Plan,
@@ -68,6 +70,22 @@ describe('usePlanUpdater Hook', () => {
     expect(changes).toContain('contacts: 1 -> 2 items');
   });
 
+  it('14: records which fields changed, never what was in them', async () => {
+    const { result } = renderHook(() => usePlanUpdater());
+
+    await result.current.updatePlan({
+      version: 1,
+      id: 'old-plan',
+      contacts: [{ id: '1', name: 'John Doe', relationship: 'Friend' }],
+      securityRecovery: { backupCodes: 'NEW-2222', recoveryNotes: 'new hint', recoveryNotesSensitivity: 'normal' },
+    } as unknown as Plan, 'Saved!');
+
+    expect(mockSavePlan.mock.calls[0][3]).toEqual([
+      'securityRecovery.backupCodes: Value changed',
+      'securityRecovery.recoveryNotes: Value changed',
+    ]);
+  });
+
   it('suppresses granular diff computation for system events', async () => {
     const { result } = renderHook(() => usePlanUpdater());
 
@@ -90,5 +108,21 @@ describe('usePlanUpdater Hook', () => {
     expect(details).toBe('Re-encrypted vault');
     // Changes should be completely suppressed (undefined) for system events
     expect(changes).toBeUndefined();
+  });
+
+  it('reports an edit that was kept but not saved, without making the form submit it again', async () => {
+    mockSavePlan.mockRejectedValueOnce(new UnsavedChangesError('disk full'));
+    const { result } = renderHook(() => usePlanUpdater());
+
+    await result.current.updatePlan({ id: 'old-plan' } as unknown as Plan, 'Saved!');
+
+    expect(mockShowToast.mock.calls).toEqual([[expect.stringContaining('disk full'), 'error']]);
+  });
+
+  it('rethrows any other failure, so the form stays open', async () => {
+    mockSavePlan.mockRejectedValueOnce(new Error('nope'));
+    const { result } = renderHook(() => usePlanUpdater());
+
+    await expect(result.current.updatePlan({ id: 'old-plan' } as unknown as Plan, 'Saved!')).rejects.toThrow('nope');
   });
 });

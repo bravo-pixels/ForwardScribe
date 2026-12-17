@@ -34,7 +34,6 @@ test.describe('Confirmations and passphrase entry', () => {
 
   test('a failed unlock explains what to do, since Help is out of reach while locked', async ({ page }) => {
     await onboardUser(page, 'CorrectPass123!');
-    await page.waitForTimeout(600); // Saves are debounced 500ms.
     await page.goto('/');
 
     await page.locator('input[type="password"]').first().fill('WrongPass123!');

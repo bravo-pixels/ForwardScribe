@@ -25,13 +25,6 @@ test.describe('Data Persistence (vault.enc)', () => {
 
     await expect(page.getByText(contactName)).toBeVisible();
 
-    // Saves are debounced 500ms (vault-storage.ts's scheduleVaultWrite); the real app
-    // flushes any pending write when the window closes (onCloseRequested), but that's
-    // Tauri-window-specific and not something this mock simulates. A page.goto() below
-    // is a hard navigation with no equivalent flush, so give the debounce time to land
-    // first — representing a user who didn't quit within the same instant they typed.
-    await page.waitForTimeout(600);
-
     // 3. Navigate back to root (simulating closing the app and reopening it later)
     await page.goto('/');
 

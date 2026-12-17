@@ -1,13 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { ConflictGate } from '~/components/ConflictGate';
+import { Modal } from '~/components/Modal';
 
 const mockListConflicts = vi.fn();
 const mockResolveConflict = vi.fn();
+const mockConfirmAction = vi.fn();
+vi.mock('~/lib/confirm-action', () => ({ confirmAction: (text: string) => mockConfirmAction(text) }));
 
 vi.mock('~/lib/vault-storage', () => ({
   listConflicts: () => mockListConflicts(),
-  resolveConflict: (keep: string, reject: string[]) => mockResolveConflict(keep, reject),
+  VAULT_FILENAME: 'vault.enc',
 }));
 
 vi.mock('~/lib/language-context', () => ({
@@ -16,12 +19,15 @@ vi.mock('~/lib/language-context', () => ({
 
 const mockRefreshFirstRunStatus = vi.fn();
 let mockIsLocked = true;
+let mockHasUnsavedChanges = false;
 
 vi.mock('~/lib/session-context', () => ({
   useSession: () => ({
     vaultDirConfigured: true,
     isLocked: mockIsLocked,
     refreshFirstRunStatus: mockRefreshFirstRunStatus,
+    hasUnsavedChanges: mockHasUnsavedChanges,
+    resolveVaultConflict: (...args: unknown[]) => mockResolveConflict(...args),
   }),
 }));
 
@@ -31,6 +37,7 @@ describe('ConflictGate', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockIsLocked = true;
+    mockHasUnsavedChanges = false;
   });
 
   it('blocks children and shows the resolution screen when a conflict file exists', async () => {
@@ -53,7 +60,7 @@ describe('ConflictGate', () => {
   it('refreshes the first-run check after resolving a conflict while still locked', async () => {
     mockIsLocked = true;
     mockListConflicts.mockResolvedValueOnce([conflictFile]).mockResolvedValueOnce([]);
-    mockResolveConflict.mockResolvedValue(undefined);
+    mockResolveConflict.mockResolvedValue(true);
 
     render(
       <ConflictGate>
@@ -66,14 +73,14 @@ describe('ConflictGate', () => {
     fireEvent.click(screen.getByText('conflict.resolveButton'));
 
     await waitFor(() => expect(screen.getByTestId('app-content')).toBeInTheDocument());
-    expect(mockResolveConflict).toHaveBeenCalledWith(conflictFile.filename, []);
+    expect(mockResolveConflict).toHaveBeenCalledWith(conflictFile.filename, [], expect.any(Function));
     expect(mockRefreshFirstRunStatus).toHaveBeenCalledTimes(1);
   });
 
   it('does not refresh the first-run check if resolution happens after unlock', async () => {
     mockIsLocked = false;
     mockListConflicts.mockResolvedValueOnce([conflictFile]).mockResolvedValueOnce([]);
-    mockResolveConflict.mockResolvedValue(undefined);
+    mockResolveConflict.mockResolvedValue(true);
 
     render(
       <ConflictGate>
@@ -87,5 +94,46 @@ describe('ConflictGate', () => {
 
     await waitFor(() => expect(screen.getByTestId('app-content')).toBeInTheDocument());
     expect(mockRefreshFirstRunStatus).not.toHaveBeenCalled();
+  });
+
+  it('hides an unlocked app without unmounting it, so a half-filled form survives', async () => {
+    mockIsLocked = false;
+    mockListConflicts.mockResolvedValue([conflictFile]);
+    const onEscape = vi.fn();
+    window.addEventListener('keydown', onEscape);
+    render(<ConflictGate><input data-testid="field" /></ConflictGate>);
+
+    await screen.findByText(conflictFile.filename);
+    expect(screen.getByTestId('field').parentElement).toHaveClass('hidden');
+    // Escape would close the hidden form.
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(onEscape).not.toHaveBeenCalled();
+    window.removeEventListener('keydown', onEscape);
+  });
+
+  it('keeps Escape from closing a form behind the conflict screen', async () => {
+    mockIsLocked = false;
+    mockListConflicts.mockResolvedValue([conflictFile]);
+    const onClose = vi.fn();
+    render(<ConflictGate><Modal isOpen onClose={onClose} title="Form">fields</Modal></ConflictGate>);
+
+    await screen.findByText(conflictFile.filename);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('warns about unsaved changes, and stays open when the user backs out', async () => {
+    mockIsLocked = false;
+    mockHasUnsavedChanges = true;
+    mockListConflicts.mockResolvedValue([conflictFile]);
+    mockConfirmAction.mockResolvedValue(false);
+    mockResolveConflict.mockImplementation((_keep, _reject, confirmDiscard) => confirmDiscard());
+    render(<ConflictGate><div /></ConflictGate>);
+
+    expect(await screen.findByText('conflict.unsavedNote')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('conflict.resolveButton'));
+    await waitFor(() => expect(mockConfirmAction).toHaveBeenCalledWith('conflict.discardConfirm'));
+    await waitFor(() => expect(screen.getByText('conflict.resolveButton')).toBeEnabled());
+    expect(mockListConflicts).toHaveBeenCalledTimes(1);
   });
 });

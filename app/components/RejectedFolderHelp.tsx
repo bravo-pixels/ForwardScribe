@@ -32,6 +32,7 @@ export function RejectedFolderHelp() {
         <ul className={`list-disc pl-5 space-y-1 mb-2 ${body}`}>
           <li>{t('help.sections.rejectedFolder.when1')}</li>
           <li>{t('help.sections.rejectedFolder.when2')}</li>
+          <li>{t('help.sections.rejectedFolder.when3')}</li>
         </ul>
         <p className={body}>{t('help.sections.rejectedFolder.whenClosing')}</p>
       </div>

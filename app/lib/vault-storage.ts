@@ -13,7 +13,8 @@ const FORMAT_VERSION_1 = 1;
 const FORMAT_VERSION_2 = 2;
 const FLAG_PLAINTEXT = 0;
 const FLAG_ENCRYPTED = 1;
-const WRITE_DEBOUNCE_MS = 500;
+// Matches EXPECTED_VAULT_HEADER in vault.rs.
+const EXPECTED_VAULT_HEADER = 'expected-vault';
 
 // Thrown when vault.enc was written by a newer ForwardScribe than this one.
 export class UnsupportedVaultFormatError extends Error {
@@ -94,10 +95,9 @@ export interface ConflictFile {
   size: number;
 }
 
-// Thrown when a write is attempted after the on-disk vault.enc mtime has moved past
-// what we last saw — i.e. another device wrote via the sync provider since our last
-// read. Callers must not retry the write silently; the safety belt requires an
-// explicit user choice to reload and discard local changes.
+// Thrown when vault.enc no longer has the contents a save was based on, i.e. another device
+// wrote via the sync provider since. Callers must not retry the write silently; the safety
+// belt requires an explicit user choice to reload and discard local changes.
 export class VaultStaleError extends Error {
   constructor() {
     super('The vault was changed on another device since you last loaded it.');
@@ -105,165 +105,204 @@ export class VaultStaleError extends Error {
   }
 }
 
-// Last mtime (unix seconds) we observed for vault.enc, via either a read or a write
-// we performed ourselves. Compared against the live disk mtime to detect changes
-// made by another device through the sync provider.
-let knownMtime: number | null = null;
-
-async function refreshKnownMtime(): Promise<void> {
-  try {
-    knownMtime = await invoke<number | null>('vault_mtime');
-  } catch (err) {
-    console.error('Failed to read vault mtime:', err);
+// Thrown when an edit couldn't be written to disk but is still in the open binder, waiting for
+// a save that works. The edit isn't lost, so forms must not stay open and submit it again.
+export class UnsavedChangesError extends Error {
+  constructor(cause: unknown) {
+    super(`Your changes couldn't be saved: ${toError(cause).message}`);
+    this.name = 'UnsavedChangesError';
   }
 }
 
-// Compares the vault's live on-disk mtime to the last mtime we observed. False means
-// the file changed since we last read or wrote it.
-export async function isVaultUnchangedOnDisk(): Promise<boolean> {
-  const current = await invoke<number | null>('vault_mtime');
-  return current === knownMtime;
+// Identifies the contents of vault.enc that an open binder came from, by SHA-256. A save
+// goes ahead only while the file still has them, which vault.rs checks just before replacing
+// it, and then moves the version on to what it wrote. Opening the vault again makes a new
+// one, so a save based on the older copy is refused.
+export interface VaultVersion {
+  hash: string;
+}
+
+async function contentHash(bytes: Uint8Array): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes as BufferSource));
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+// Everything that reads or writes the open vault takes its turn here, in the order it was
+// asked for, so a save can't overlap another save, a reload, an unlock or a deletion.
+let vaultQueue: Promise<unknown> = Promise.resolve();
+
+// A task must not queue another one and wait for it: that would never finish.
+export function queueVaultTask<T>(task: () => Promise<T>): Promise<T> {
+  const run = vaultQueue.then(task);
+  vaultQueue = run.then(() => {}, () => {});
+  return run;
+}
+
+// Resolves once everything queued so far has finished, whether or not it succeeded.
+export async function waitForVaultQueue(): Promise<void> {
+  await vaultQueue;
 }
 
 export async function listConflicts(): Promise<ConflictFile[]> {
   return invoke<ConflictFile[]>('list_conflicts');
 }
 
+// Matches VAULT_FILENAME in vault.rs.
+export const VAULT_FILENAME = 'vault.enc';
+
+// Call it from a queued task (see resolveVaultConflict in session-context).
 export async function resolveConflict(keep: string, reject: string[]): Promise<void> {
   await invoke('resolve_conflict', { keep, reject });
-  await refreshKnownMtime();
 }
 
-let writeTimer: ReturnType<typeof setTimeout> | null = null;
-let pendingBytes: Uint8Array | null = null;
-
-// Coalesces rapid consecutive edits into a single disk write, 500ms after the last
-// change. Resolves as soon as the write is scheduled (not once it lands) so the UI
-// stays responsive; failures are logged rather than surfaced, consistent with the
-// existing background-save error handling in session-context.tsx's unlock().
-function scheduleVaultWrite(bytes: Uint8Array): void {
-  pendingBytes = bytes;
-
-  if (writeTimer) {
-    clearTimeout(writeTimer);
-  }
-
-  writeTimer = setTimeout(() => {
-    const bytesToWrite = pendingBytes;
-    writeTimer = null;
-    pendingBytes = null;
-    if (!bytesToWrite) return;
-
-    invoke('write_vault', bytesToWrite)
-      .then(refreshKnownMtime)
-      .catch((err) => {
-        console.error('Failed to persist vault:', err);
-      });
-  }, WRITE_DEBOUNCE_MS);
-}
-
-// Flushes any pending debounced write immediately. Used before the app window closes
-// so a rapid create-then-quit doesn't lose the last edit, and before telling the user
-// something has been saved. Resolves to false if the write failed.
-export async function flushPendingVaultWrite(): Promise<boolean> {
-  if (writeTimer) {
-    clearTimeout(writeTimer);
-    writeTimer = null;
-  }
-  if (!pendingBytes) return true;
-
-  const bytes = pendingBytes;
-  pendingBytes = null;
+// Writes straight away and resolves once the file has been replaced. Call it from a queued
+// task, with the version the contents are based on.
+async function writeVault(bytes: Uint8Array, version: VaultVersion): Promise<void> {
+  const hash = await contentHash(bytes);
   try {
-    await invoke('write_vault', bytes);
-    await refreshKnownMtime();
-    return true;
-  } catch (err) {
-    console.error('Failed to flush pending vault write:', err);
-    return false;
+    await invoke('write_vault', bytes, { headers: { [EXPECTED_VAULT_HEADER]: version.hash } });
+  } catch (error) {
+    throw toWriteError(error);
   }
+  version.hash = hash;
+}
+
+function toWriteError(error: unknown): Error {
+  if (error && typeof error === 'object' && 'reason' in error && error.reason === 'changed') {
+    return new VaultStaleError();
+  }
+  return toError(error);
+}
+
+// Tauri commands reject with a string or a { reason, message } object, never an Error.
+function toError(error: unknown): Error {
+  if (error instanceof Error) return error;
+  if (error && typeof error === 'object' && 'message' in error) return new Error(String(error.message));
+  return new Error(String(error));
 }
 
 // Keeps a copy of the vault in its rejected/ folder before a change that replaces all of
-// it. Flushes first, so the copy includes the latest edit.
+// it. Waits for saves in progress, so the copy includes the latest edit.
 export async function archiveVault(): Promise<void> {
-  if (!(await flushPendingVaultWrite())) {
-    throw new Error('The latest change could not be saved');
-  }
-  await invoke('archive_vault');
+  await queueVaultTask(() => invoke('archive_vault'));
 }
 
 export async function openRejectedFolder(): Promise<void> {
   await invoke('open_rejected_folder');
 }
 
+// 'slow' is added by session-context when a read hasn't finished after a few seconds; the
+// others mirror ReadProblem in vault.rs.
+export interface VaultReadProblem {
+  reason: 'folder-missing' | 'not-downloaded' | 'no-permission' | 'other' | 'slow';
+  message: string;
+}
+
+// Thrown when the vault couldn't be read, as opposed to there being no vault. Callers must
+// never treat it as a first run.
+export class VaultReadError extends Error {
+  readonly problem: VaultReadProblem;
+
+  constructor(problem: VaultReadProblem) {
+    super(problem.message);
+    this.name = 'VaultReadError';
+    this.problem = problem;
+  }
+}
+
+function toVaultReadError(error: unknown): VaultReadError {
+  if (error && typeof error === 'object' && 'reason' in error && 'message' in error) {
+    return new VaultReadError(error as VaultReadProblem);
+  }
+  return new VaultReadError({ reason: 'other', message: toError(error).message });
+}
+
 async function readVaultBytes(): Promise<Uint8Array | null> {
-  const buffer = await invoke<ArrayBuffer>('read_vault');
-  await refreshKnownMtime();
+  let buffer: ArrayBuffer;
+  try {
+    buffer = await invoke<ArrayBuffer>('read_vault');
+  } catch (error) {
+    throw toVaultReadError(error);
+  }
   const bytes = new Uint8Array(buffer);
   if (bytes.length === 0) return null;
   return bytes;
 }
 
-export async function saveEncryptedPlan(encryptedData: RawEncryptedData): Promise<void> {
-  scheduleVaultWrite(packEncrypted(encryptedData));
+export async function saveEncryptedPlan(encryptedData: RawEncryptedData, version: VaultVersion): Promise<void> {
+  await writeVault(packEncrypted(encryptedData), version);
 }
 
-export async function savePlainPlan(plan: Plan): Promise<void> {
-  scheduleVaultWrite(packPlain(plan));
+export async function savePlainPlan(plan: Plan, version: VaultVersion): Promise<void> {
+  await writeVault(packPlain(plan), version);
 }
 
-export async function loadEncryptedPlan(): Promise<RawEncryptedData | null> {
+// Writes a new vault, and only succeeds if there isn't one already (checked in Rust as the
+// file is written).
+async function createVault(bytes: Uint8Array): Promise<VaultVersion> {
+  const hash = await contentHash(bytes);
   try {
-    const bytes = await readVaultBytes();
-    if (!bytes || bytes.length < 2 || bytes[1] !== FLAG_ENCRYPTED) return null;
-    return unpackEncrypted(bytes);
+    await invoke('create_vault', bytes);
+  } catch (error) {
+    throw toError(error);
+  }
+  return { hash };
+}
+
+export async function createEncryptedVault(encryptedData: RawEncryptedData): Promise<VaultVersion> {
+  return createVault(packEncrypted(encryptedData));
+}
+
+export async function createPlainVault(plan: Plan): Promise<VaultVersion> {
+  return createVault(packPlain(plan));
+}
+
+export type LoadedVault = { version: VaultVersion } & (
+  | { isEncrypted: true; data: RawEncryptedData }
+  | { isEncrypted: false; plan: Plan }
+);
+
+// Null means there's no plan. The version only counts as opened once the caller keeps it,
+// so a vault that can't be decrypted or parsed leaves the older version in force and can't
+// be overwritten by a save based on it.
+export async function loadVault(): Promise<LoadedVault | null> {
+  const bytes = await readVaultBytes();
+  if (!bytes) return null;
+  const version = { hash: await contentHash(bytes) };
+  const isEncrypted = isEncryptedVault(bytes);
+  try {
+    return isEncrypted
+      ? { version, isEncrypted, data: unpackEncrypted(bytes) }
+      : { version, isEncrypted, plan: unpackPlain(bytes) };
   } catch (error) {
     if (error instanceof UnsupportedVaultFormatError) throw error;
-    console.error('Failed to load encrypted plan:', error);
-    return null;
+    throw new VaultReadError({ reason: 'other', message: `vault.enc is damaged: ${toError(error).message}` });
   }
 }
 
-export async function loadPlainPlan(): Promise<Plan | null> {
-  try {
-    const bytes = await readVaultBytes();
-    if (!bytes || bytes.length < 2 || bytes[1] !== FLAG_PLAINTEXT) return null;
-    return unpackPlain(bytes);
-  } catch (error) {
-    console.error('Failed to load plain plan:', error);
-    return null;
-  }
-}
-
+// Throws VaultReadError if the vault couldn't be read. Only a missing or empty vault.enc
+// means there's no plan.
 export async function hasExistingPlan(): Promise<{ exists: boolean; isEncrypted: boolean }> {
-  try {
-    const bytes = await readVaultBytes();
-    if (!bytes || bytes.length < 2) return { exists: false, isEncrypted: false };
-    return { exists: true, isEncrypted: bytes[1] === FLAG_ENCRYPTED };
-  } catch (error) {
-    console.error('Failed to check for existing plan:', error);
-    return { exists: false, isEncrypted: false };
-  }
+  const bytes = await readVaultBytes();
+  if (!bytes) return { exists: false, isEncrypted: false };
+  return { exists: true, isEncrypted: isEncryptedVault(bytes) };
 }
 
-// Bypasses the debounce: deletion is rare and deliberate, and should take effect
-// immediately rather than being coalesced. There's no delete_vault command, so an
-// empty vault.enc is the "no plan" state, matching readVaultBytes()'s treatment of
-// a zero-length file the same as a missing one.
-export async function clearAllData(): Promise<void> {
-  if (writeTimer) {
-    clearTimeout(writeTimer);
-    writeTimer = null;
+function isEncryptedVault(bytes: Uint8Array): boolean {
+  if (bytes.length < 2) {
+    throw new VaultReadError({ reason: 'other', message: 'vault.enc is damaged: it is too short to be a vault' });
   }
-  pendingBytes = null;
+  return bytes[1] === FLAG_ENCRYPTED;
+}
 
+// Moves the vault to its rejected/ folder and leaves an empty vault.enc, which is the "no
+// plan" state: readVaultBytes() treats a zero-length file the same as a missing one. Call it
+// from a queued task, with the version being deleted; refused if that isn't what's on disk.
+export async function clearAllData(version: VaultVersion): Promise<void> {
   try {
-    await invoke('write_vault', new Uint8Array(0));
-    await refreshKnownMtime();
+    await invoke('clear_vault', { expected: version.hash });
   } catch (error) {
-    console.error('Failed to clear data:', error);
-    throw new Error('Failed to clear data');
+    throw toWriteError(error);
   }
 }
 
@@ -315,32 +354,29 @@ export async function setProviderName(name: string | null): Promise<void> {
   await invoke('set_provider_name', { providerName: name });
 }
 
+// Whether the vault in the current folder was encrypted when this Mac last had it open. Null if
+// it hasn't been, or if that can't be told: it's only used for a warning.
+export async function getRememberedEncryption(): Promise<boolean | null> {
+  try {
+    return await invoke<boolean | null>('get_vault_encrypted');
+  } catch (error) {
+    console.error('Failed to read whether the vault was encrypted:', error);
+    return null;
+  }
+}
+
+export async function rememberEncryption(encrypted: boolean): Promise<void> {
+  try {
+    await invoke('set_vault_encrypted', { encrypted });
+  } catch (error) {
+    console.error('Failed to remember whether the vault is encrypted:', error);
+  }
+}
+
 export async function getProviderTipShown(): Promise<boolean> {
   return invoke<boolean>('get_provider_tip_shown');
 }
 
 export async function setProviderTipShown(shown: boolean): Promise<void> {
   await invoke('set_provider_tip_shown', { shown });
-}
-
-// Registered lazily and only inside a real Tauri webview, never at static import
-// time, so importing this module stays side-effect-free under vitest/jsdom (no
-// window.__TAURI_INTERNALS__ there).
-if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
-  import('@tauri-apps/api/window')
-    .then(({ getCurrentWindow }) => {
-      const current = getCurrentWindow();
-      current.onCloseRequested(async (event) => {
-        if (writeTimer || pendingBytes) {
-          event.preventDefault();
-          await flushPendingVaultWrite();
-          await current.close();
-        }
-      }).catch((err) => {
-        console.error('Failed to register vault flush-on-close handler:', err);
-      });
-    })
-    .catch((err) => {
-      console.error('Failed to load Tauri window API:', err);
-    });
 }

@@ -47,7 +47,8 @@ if [ "${1:-}" = "--preflight" ]; then
 fi
 
 if [ -n "$(git status --porcelain)" ]; then
-  echo "WARNING: the working tree has uncommitted changes; this build won't match a commit."
+  git status --short >&2
+  fail "The working tree has uncommitted changes, so this build wouldn't match a commit."
 fi
 
 # Keep any earlier DMG for this version instead of letting the build replace it.

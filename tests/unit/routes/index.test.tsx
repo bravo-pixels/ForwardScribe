@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import Index from '~/routes/index';
@@ -13,22 +13,30 @@ const mockGetVaultDir = vi.fn();
 const mockVaultExistsAt = vi.fn();
 const mockDetectProviders = vi.fn();
 const mockGetProviderTipShown = vi.fn();
+const mockUnlock = vi.fn();
+const mockCreateNewPlan = vi.fn();
+const mockCreateDemoPlan = vi.fn();
 
 vi.mock('~/lib/language-context', () => ({
   useLanguage: () => ({ t: (key: string) => key }),
 }));
 
+let mockVaultReadProblem: { reason: string; message: string } | null = null;
+let mockIsFirstRun: boolean | null = false;
+let mockIsEncrypted = true;
+
 vi.mock('~/lib/session-context', () => ({
   useSession: () => ({
     isLocked: true,
     vaultDirConfigured: true,
-    isFirstRun: false,
-    isEncrypted: true,
+    isFirstRun: mockIsFirstRun,
+    vaultReadProblem: mockVaultReadProblem,
+    isEncrypted: mockIsEncrypted,
     chooseVaultDir: mockChooseVaultDir,
     refreshFirstRunStatus: mockRefreshFirstRunStatus,
-    unlock: vi.fn(),
-    createNewPlan: vi.fn(),
-    createDemoPlan: vi.fn(),
+    unlock: mockUnlock,
+    createNewPlan: mockCreateNewPlan,
+    createDemoPlan: mockCreateDemoPlan,
     error: null,
     clearError: vi.fn(),
   }),
@@ -134,5 +142,130 @@ describe('Index vault switching', () => {
 
     resolveChooseVaultDir();
     await waitFor(() => expect(screen.queryByText('welcome.switchVaultTitle')).not.toBeInTheDocument());
+  });
+});
+
+describe('Index when the vault cannot be read', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetVaultDir.mockResolvedValue('/old/vault');
+    mockVaultReadProblem = { reason: 'folder-missing', message: 'gone' };
+    mockIsFirstRun = null;
+  });
+
+  afterEach(() => {
+    mockVaultReadProblem = null;
+    mockIsFirstRun = false;
+  });
+
+  it('shows the problem, not the create or unlock form', async () => {
+    renderIndex();
+
+    expect(await screen.findByText('/old/vault')).toBeInTheDocument();
+    expect(screen.getByText('vaultReadProblem.reasons.folderMissing')).toBeInTheDocument();
+    expect(screen.queryByText('welcome.createTitle')).not.toBeInTheDocument();
+    expect(screen.queryByText('welcome.unlockTitle')).not.toBeInTheDocument();
+  });
+
+  it('warns before switching to a folder with no binder in it', async () => {
+    renderIndex();
+    mockDetectProviders.mockResolvedValue([]);
+    mockPickVaultDirectory.mockResolvedValue('/empty');
+    mockVaultExistsAt.mockResolvedValue(false);
+
+    fireEvent.click(screen.getByText('vaultReadProblem.chooseFolder'));
+    fireEvent.click(await screen.findByText('providerSelection.somewhereElse'));
+    fireEvent.click(screen.getByText('providerSelection.continueButton'));
+
+    expect(await screen.findByText('welcome.switchVaultEmptyWarning')).toBeInTheDocument();
+    expect(mockChooseVaultDir).not.toHaveBeenCalled();
+  });
+});
+
+describe('13: the start screen checks new passphrases only', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetVaultDir.mockResolvedValue('/old/vault');
+    mockGetProviderName.mockResolvedValue(null);
+  });
+
+  afterEach(() => {
+    mockIsFirstRun = false;
+  });
+
+  const fillPassphrase = (value: string) => {
+    for (const i of [0, 1]) {
+      const input = document.querySelectorAll('input[type="password"]')[i];
+      if (input) fireEvent.change(input, { target: { value } });
+    }
+  };
+
+  it('refuses a short or common passphrase for a new binder', async () => {
+    mockIsFirstRun = true;
+    renderIndex();
+
+    for (const [passphrase, problem] of [['kestrel-fig', 'tooShort'], ['Password1234!', 'tooCommon']]) {
+      fillPassphrase(passphrase);
+      fireEvent.submit(document.querySelector('form')!);
+      // Once as the meter's hint, once as the error.
+      expect(await screen.findAllByText(`passphrase.${problem}`)).toHaveLength(2);
+    }
+    expect(mockCreateNewPlan).not.toHaveBeenCalled();
+
+    fillPassphrase('maple harbor lantern');
+    fireEvent.submit(document.querySelector('form')!);
+    await waitFor(() => expect(mockCreateNewPlan).toHaveBeenCalledWith(expect.anything(), 'maple harbor lantern'));
+  });
+
+  it('refuses one for demo data too', async () => {
+    mockIsFirstRun = true;
+    renderIndex();
+    fillPassphrase('Password1234!');
+    fireEvent.click(screen.getByText('welcome.loadDemoData'));
+    fireEvent.click(screen.getByText('welcome.loadDemoData'));
+
+    expect(await screen.findAllByText('passphrase.tooCommon')).toHaveLength(2);
+    expect(mockCreateDemoPlan).not.toHaveBeenCalled();
+  });
+
+  it('still unlocks with an old short passphrase, and says nothing about it', async () => {
+    renderIndex();
+    fillPassphrase('password');
+    expect(screen.queryByText(/^passphrase\./)).not.toBeInTheDocument();
+    fireEvent.submit(document.querySelector('form')!);
+    await waitFor(() => expect(mockUnlock).toHaveBeenCalledWith('password'));
+  });
+});
+
+describe('low: the start screen only says data is encrypted when it is', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetVaultDir.mockResolvedValue('/old/vault');
+    mockGetProviderName.mockResolvedValue(null);
+  });
+
+  afterEach(() => {
+    mockIsEncrypted = true;
+    mockIsFirstRun = false;
+  });
+
+  const note = () => screen.getByText(/^welcome\.localStorageNote/).textContent;
+
+  it('follows the vault on the unlock screen', () => {
+    const { unmount } = renderIndex();
+    expect(note()).toBe('welcome.localStorageNote');
+    unmount();
+    mockIsEncrypted = false;
+    renderIndex();
+    expect(note()).toBe('welcome.localStorageNoteUnencrypted');
+  });
+
+  it('follows the choice made for a new binder', () => {
+    mockIsFirstRun = true;
+    mockIsEncrypted = false;
+    renderIndex();
+    expect(note()).toBe('welcome.localStorageNote');
+    fireEvent.click(document.getElementById('skipEncryption')!);
+    expect(note()).toBe('welcome.localStorageNoteUnencrypted');
   });
 });

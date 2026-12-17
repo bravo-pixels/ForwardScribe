@@ -6,22 +6,17 @@ const mockGetVaultDir = vi.fn();
 const mockSetVaultDir = vi.fn();
 const mockHasExistingPlan = vi.fn();
 const mockSavePlainPlan = vi.fn();
-const mockLoadPlainPlan = vi.fn();
-const mockIsVaultUnchangedOnDisk = vi.fn();
-const mockFlushPendingVaultWrite = vi.fn();
 
-vi.mock('~/lib/vault-storage', () => ({
+vi.mock('~/lib/vault-storage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('~/lib/vault-storage')>()),
   getVaultDir: (...args: unknown[]) => mockGetVaultDir(...args),
   setVaultDir: (...args: unknown[]) => mockSetVaultDir(...args),
   hasExistingPlan: (...args: unknown[]) => mockHasExistingPlan(...args),
   savePlainPlan: (...args: unknown[]) => mockSavePlainPlan(...args),
-  loadPlainPlan: (...args: unknown[]) => mockLoadPlainPlan(...args),
-  loadEncryptedPlan: vi.fn(),
   saveEncryptedPlan: vi.fn(),
   clearAllData: vi.fn(),
-  isVaultUnchangedOnDisk: (...args: unknown[]) => mockIsVaultUnchangedOnDisk(...args),
-  flushPendingVaultWrite: (...args: unknown[]) => mockFlushPendingVaultWrite(...args),
-  VaultStaleError: class VaultStaleError extends Error {},
+  createPlainVault: (...args: unknown[]) => mockSavePlainPlan(...args),
+  createEncryptedVault: vi.fn(),
 }));
 
 // A fractional minute count keeps this test fast (~1.2s) while still exercising the
@@ -55,9 +50,6 @@ describe('SessionProvider auto-lock timeout', () => {
     mockSetVaultDir.mockResolvedValue(undefined);
     mockHasExistingPlan.mockResolvedValue({ exists: false, isEncrypted: false });
     mockSavePlainPlan.mockResolvedValue(undefined);
-    mockLoadPlainPlan.mockResolvedValue(null);
-    mockIsVaultUnchangedOnDisk.mockResolvedValue(true);
-    mockFlushPendingVaultWrite.mockResolvedValue(undefined);
   });
 
   it('locks after the plan-configured autoLockMinutes, not a hardcoded default', async () => {

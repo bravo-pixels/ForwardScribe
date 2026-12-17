@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
@@ -9,6 +10,10 @@ struct Settings {
     provider_name: Option<String>,
     #[serde(default)]
     provider_tip_shown: bool,
+    /// Whether the vault in each folder was encrypted when this machine last had it open, to
+    /// notice a vault that was swapped for one that isn't.
+    #[serde(default)]
+    vault_encrypted: BTreeMap<PathBuf, bool>,
 }
 
 fn settings_file_path(config_dir: &Path) -> PathBuf {
@@ -76,6 +81,26 @@ pub fn set_provider_tip_shown_at(config_dir: &Path, shown: bool) -> Result<(), S
     write_settings_at(config_dir, &settings)
 }
 
+/// `None` if the configured vault hasn't been opened on this machine yet.
+pub fn get_vault_encrypted_at(config_dir: &Path) -> Result<Option<bool>, String> {
+    let settings = read_settings_at(config_dir)?;
+    Ok(settings
+        .vault_dir
+        .and_then(|dir| settings.vault_encrypted.get(&dir).copied()))
+}
+
+/// Only writes when the answer changed, because it's called after every save.
+pub fn set_vault_encrypted_at(config_dir: &Path, encrypted: bool) -> Result<(), String> {
+    let mut settings = read_settings_at(config_dir)?;
+    let Some(dir) = settings.vault_dir.clone() else {
+        return Ok(());
+    };
+    if settings.vault_encrypted.insert(dir, encrypted) == Some(encrypted) {
+        return Ok(());
+    }
+    write_settings_at(config_dir, &settings)
+}
+
 fn app_config_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path().app_config_dir().map_err(|e| e.to_string())
 }
@@ -115,6 +140,16 @@ pub fn get_provider_tip_shown(app: AppHandle) -> Result<bool, String> {
 #[tauri::command]
 pub fn set_provider_tip_shown(app: AppHandle, shown: bool) -> Result<(), String> {
     set_provider_tip_shown_at(&app_config_dir(&app)?, shown)
+}
+
+#[tauri::command]
+pub fn get_vault_encrypted(app: AppHandle) -> Result<Option<bool>, String> {
+    get_vault_encrypted_at(&app_config_dir(&app)?)
+}
+
+#[tauri::command]
+pub fn set_vault_encrypted(app: AppHandle, encrypted: bool) -> Result<(), String> {
+    set_vault_encrypted_at(&app_config_dir(&app)?, encrypted)
 }
 
 #[cfg(test)]
@@ -200,6 +235,26 @@ mod tests {
         );
         assert_eq!(get_provider_name_at(config_dir.path()).unwrap(), None);
         assert!(!get_provider_tip_shown_at(config_dir.path()).unwrap());
+        assert_eq!(get_vault_encrypted_at(config_dir.path()).unwrap(), None);
+    }
+
+    #[test]
+    fn remembers_whether_each_folders_vault_was_encrypted() {
+        let config_dir = tempdir().unwrap();
+        let (mine, theirs) = (tempdir().unwrap(), tempdir().unwrap());
+        let config = config_dir.path();
+        set_vault_encrypted_at(config, true).unwrap();
+        assert_eq!(get_vault_encrypted_at(config).unwrap(), None);
+
+        set_vault_dir_at(config, mine.path().to_path_buf()).unwrap();
+        set_vault_encrypted_at(config, true).unwrap();
+        set_vault_dir_at(config, theirs.path().to_path_buf()).unwrap();
+        assert_eq!(get_vault_encrypted_at(config).unwrap(), None);
+        set_vault_encrypted_at(config, false).unwrap();
+        assert_eq!(get_vault_encrypted_at(config).unwrap(), Some(false));
+
+        set_vault_dir_at(config, mine.path().to_path_buf()).unwrap();
+        assert_eq!(get_vault_encrypted_at(config).unwrap(), Some(true));
     }
 
     #[test]

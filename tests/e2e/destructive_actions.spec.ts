@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { onboardUser } from './helpers';
+import { archivedVaultCount } from './tauri-mock';
 
 test.describe('Destructive Actions', () => {
   test('should wipe the database entirely and reset to the onboarding screen', async ({ page }) => {
@@ -17,14 +18,16 @@ test.describe('Destructive Actions', () => {
     const confirmButton = page.getByRole('button', { name: /Yes, Delete Everything|Confirm/i }).first();
     // Provide a small timeout because modals might animate
     await expect(confirmButton).toBeVisible();
+    await expect(page.getByText(/kept in the rejected folder/)).toBeVisible();
     await confirmButton.click();
 
     // 4. Verify we are kicked out to the setup screen (which has 2 inputs eventually)
     await expect(page.getByAltText('ForwardScribe')).toBeVisible();
+    await expect.poll(() => archivedVaultCount(page)).toBe(1);
 
     // 5. Test onboarding again to prove IndexedDB is truly empty
-    await page.locator('input[type="password"]').first().fill('NewPass123!');
-    await page.locator('input[type="password"]').nth(1).fill('NewPass123!');
+    await page.locator('input[type="password"]').first().fill('NewPassage123!');
+    await page.locator('input[type="password"]').nth(1).fill('NewPassage123!');
     await page.locator('button[type="submit"]').click();
     await expect(page.locator('nav')).toBeVisible();
 

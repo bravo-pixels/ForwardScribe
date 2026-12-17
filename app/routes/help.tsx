@@ -267,6 +267,10 @@ export default function Help() {
             <h3 className="font-semibold text-gray-900 dark:text-gray-100 mb-2">{t('help.sections.documents.locationsTitle')}</h3>
             <p className="text-gray-700 dark:text-gray-300">{t('help.sections.documents.locationsText')}</p>
           </div>
+          <div>
+            <h3 className="font-semibold text-gray-900 dark:text-gray-100 mb-2">{t('help.sections.documents.attachmentsTitle')}</h3>
+            <p className="text-gray-700 dark:text-gray-300">{t('help.sections.documents.attachmentsText')}</p>
+          </div>
         </div>
       ),
     },
@@ -487,6 +491,24 @@ export default function Help() {
               <li>{t('help.sections.exportModule.pdf1')}</li>
               <li>{t('help.sections.exportModule.pdf2')}</li>
               <li>{t('help.sections.exportModule.pdf3')}</li>
+            </ul>
+          </div>
+          <div>
+            <h3 className="font-semibold text-gray-900 dark:text-gray-100 mb-2">{t('help.sections.exportModule.pdfSafetyTitle')}</h3>
+            <p className="text-gray-700 dark:text-gray-300 mb-2">{t('help.sections.exportModule.pdfSafetyText')}</p>
+            <ul className="list-disc list-inside text-gray-700 dark:text-gray-300 space-y-1">
+              <li>{t('export.pdfHandling1')}</li>
+              <li>{t('export.pdfHandling2')}</li>
+              <li>{t('export.pdfHandling3')}</li>
+              <li>{t('export.pdfHandling4')}</li>
+            </ul>
+          </div>
+          <div>
+            <h3 className="font-semibold text-gray-900 dark:text-gray-100 mb-2">{t('help.sections.exportModule.pdfLeftOutTitle')}</h3>
+            <ul className="list-disc list-inside text-gray-700 dark:text-gray-300 space-y-1">
+              <li>{t('help.sections.exportModule.pdfLeftOut1')}</li>
+              <li>{t('help.sections.exportModule.pdfLeftOut2')}</li>
+              <li>{t('help.sections.exportModule.pdfLeftOut3')}</li>
             </ul>
           </div>
           <div>

@@ -1,8 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { buildPDF } from '~/lib/pdf-generator';
 import { createEmptyPlan } from '~/lib/session-context';
 import { generateDemoData } from '~/lib/demo-data';
-import { pdfText } from './pdf-test-utils';
+import { buildPDF, pdfText } from './pdf-test-utils';
 
 describe('PDF physical keys (keys/physicalKeys regression)', () => {
   // The live Physical Security UI has always read/written `keys`; the PDF used to
@@ -131,8 +130,9 @@ describe('PDF pagination', () => {
     const plan = createEmptyPlan('Test', false);
     const longText = Array.from({ length: 150 }, (_, i) => `Line ${i} of the notes`).join('\n');
     plan.notes = [{ id: 'n1', title: 'Long note', content: longText, category: '', dateCreated: '', dateModified: '', isPinned: false, color: '', sensitivity: 'normal' }];
-    const doc = buildPDF(plan);
-    const text = pdfText(doc);
+    const pdf = buildPDF(plan);
+    const { doc } = pdf;
+    const text = pdfText(pdf);
     expect(text).toContain('Line 0 of the notes');
     expect(text).toContain('Line 149 of the notes');
     // Every text line must sit inside its page. jsPDF writes each line's position

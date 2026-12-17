@@ -1,11 +1,12 @@
-import { useSession } from '~/lib/session-context';
+import { useSession, type LockReason } from '~/lib/session-context';
 import { useNavigate } from 'react-router';
 import { DecryptFailureHelp } from '~/components/DecryptFailureHelp';
 import { useEffect, useState } from 'react';
 import { Button } from '~/components/Button';
 import { Input } from '~/components/Input';
 import { Modal } from '~/components/Modal';
-import { calculatePassphraseStrength } from '~/lib/crypto';
+import { confirmAction } from '~/lib/confirm-action';
+import { findPassphraseProblem, MIN_PASSPHRASE_LENGTH } from '~/lib/passphrase';
 import { useLanguage } from '~/lib/language-context';
 import {
   pickVaultDirectory,
@@ -18,12 +19,21 @@ import {
   vaultExistsAt,
   type DetectedProvider,
 } from '~/lib/vault-storage';
+import { PassphraseStrengthMeter } from '~/components/PassphraseStrengthMeter';
 import { ProviderSelectionScreen } from '~/components/ProviderSelectionScreen';
 import { ProviderTipScreen } from '~/components/ProviderTipScreen';
+import { VaultReadProblemScreen } from '~/components/VaultReadProblemScreen';
 import { useAsyncAction } from '~/hooks/useAsyncAction';
 
+const LOCK_REASONS = {
+  'cannot-open': 'cannotOpen',
+  'newer-version': 'newerVersion',
+  'encryption-added': 'encryptionAdded',
+  'encryption-removed': 'encryptionRemoved',
+} as const satisfies Record<LockReason, string>;
+
 export default function Index() {
-  const { isLocked, vaultDirConfigured, isFirstRun, isEncrypted, chooseVaultDir, refreshFirstRunStatus, unlock, createNewPlan, createDemoPlan, error, clearError } = useSession();
+  const { isLocked, vaultDirConfigured, isFirstRun, isEncrypted, vaultReadProblem, lockReason, hasUnsavedChanges, discardHeldChanges, chooseVaultDir, refreshFirstRunStatus, unlock, createNewPlan, createDemoPlan, error, clearError } = useSession();
   const navigate = useNavigate();
   const { t } = useLanguage();
 
@@ -40,6 +50,7 @@ export default function Index() {
   const [switchVaultPath, setSwitchVaultPath] = useState<string | null>(null);
   const [switchVaultProviderName, setSwitchVaultProviderName] = useState<string | null>(null);
   const [switchVaultTargetExists, setSwitchVaultTargetExists] = useState<boolean | null>(null);
+  const [problemVaultDir, setProblemVaultDir] = useState<string | null>(null);
   const [previousVaultDir, setPreviousVaultDir] = useState<string | null>(null);
   const [previousProviderName, setPreviousProviderName] = useState<string | null>(null);
 
@@ -53,6 +64,14 @@ export default function Index() {
       setLoading(false);
     }
   }, [error]);
+
+  useEffect(() => {
+    if (!vaultReadProblem) return;
+    setLoading(false);
+    getVaultDir()
+      .then(setProblemVaultDir)
+      .catch((err) => console.error('Failed to load vault directory:', err));
+  }, [vaultReadProblem]);
 
   const handlePickVaultDir = () =>
     vaultDirPicker.run(async () => {
@@ -165,6 +184,11 @@ export default function Index() {
     }
   };
 
+  const handleDiscardHeldChanges = async () => {
+    if (!(await confirmAction(t('unsavedChanges.discardConfirm')))) return;
+    await discardHeldChanges();
+  };
+
   const handleSetup = async (e: React.FormEvent) => {
     e.preventDefault();
     setLocalError('');
@@ -176,8 +200,9 @@ export default function Index() {
         return;
       }
 
-      if (passphrase.length < 8) {
-        setLocalError(t('welcome.errorPassphraseTooShort'));
+      const problem = findPassphraseProblem(passphrase);
+      if (problem) {
+        setLocalError(t(`passphrase.${problem}`, { min: MIN_PASSPHRASE_LENGTH }));
         return;
       }
     }
@@ -206,8 +231,9 @@ export default function Index() {
     setLocalError('');
     clearError();
 
-    if (!skipEncryption && passphrase && passphrase.length < 8) {
-      setLocalError(t('welcome.errorDemoPassphraseTooShort'));
+    const problem = !skipEncryption && passphrase ? findPassphraseProblem(passphrase) : null;
+    if (problem) {
+      setLocalError(t(`passphrase.${problem}`, { min: MIN_PASSPHRASE_LENGTH }));
       return;
     }
 
@@ -278,15 +304,13 @@ export default function Index() {
     );
   }
 
-  if (isFirstRun === null) {
+  if (isFirstRun === null && !vaultReadProblem) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900">
         <div className="text-gray-600 dark:text-gray-400">{t('common.loading')}</div>
       </div>
     );
   }
-
-  const strength = isFirstRun && passphrase ? calculatePassphraseStrength(passphrase) : null;
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900 px-4">
@@ -305,7 +329,7 @@ export default function Index() {
         <div className="bg-white dark:bg-gray-800 rounded-lg shadow-lg p-8">
           {previousVaultDir && (
             <div className="flex items-center justify-between gap-3 p-3 mb-6 bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 rounded-lg text-sm text-blue-800 dark:text-blue-200">
-              <span>{t('welcome.wrongVaultNotice')}</span>
+              <span>{vaultReadProblem ? t('vaultReadProblem.switchedFolderNotice') : t('welcome.wrongVaultNotice')}</span>
               <button
                 type="button"
                 onClick={handleSwitchBackToPreviousVault}
@@ -323,7 +347,36 @@ export default function Index() {
             </div>
           )}
 
-          {isFirstRun ? (
+          {isLocked && hasUnsavedChanges && (
+            <div role="alert" className="p-3 mb-6 bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-lg text-sm text-red-800 dark:text-red-200">
+              <p className="font-medium mb-1">{t('unsavedChanges.heldTitle')}</p>
+              <p>{isEncrypted ? t('unsavedChanges.heldDescription') : t('unsavedChanges.heldDescriptionNoEncryption')}</p>
+              <button
+                type="button"
+                onClick={handleDiscardHeldChanges}
+                disabled={loading}
+                className="mt-2 font-medium underline cursor-pointer disabled:opacity-50"
+              >
+                {t('unsavedChanges.discard')}
+              </button>
+            </div>
+          )}
+
+          {lockReason && !hasUnsavedChanges && (
+            <div role="alert" className="p-3 mb-6 bg-yellow-50 dark:bg-yellow-950 border border-yellow-200 dark:border-yellow-800 rounded-lg text-sm text-yellow-800 dark:text-yellow-200">
+              <p className="font-medium mb-1">{t('lockReason.title')}</p>
+              <p>{t(`lockReason.${LOCK_REASONS[lockReason]}`)}</p>
+            </div>
+          )}
+
+          {vaultReadProblem ? (
+            <VaultReadProblemScreen
+              problem={vaultReadProblem}
+              vaultDir={problemVaultDir}
+              onRetry={refreshFirstRunStatus}
+              onChooseFolder={() => setShowSwitchVaultProviderSelect(true)}
+            />
+          ) : isFirstRun ? (
             <form onSubmit={handleSetup} className="space-y-6">
               <div>
                 <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100 mb-4">
@@ -331,6 +384,9 @@ export default function Index() {
                 </h2>
                 <p className="text-sm text-gray-600 dark:text-gray-400 mb-6">
                   {t('welcome.createDescription')}
+                </p>
+                <p className="text-sm text-gray-600 dark:text-gray-400 mb-6">
+                  {t('welcome.expectingExisting')}
                 </p>
               </div>
 
@@ -387,34 +443,7 @@ export default function Index() {
                       placeholder={t('welcome.passphrasePlaceholder')}
                       revealable
                     />
-                    {strength && (
-                      <div className="mt-2">
-                        <div className="flex items-center gap-2 mb-1">
-                          <div className="flex-1 h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
-                            <div
-                              className={`h-full transition-all ${
-                                strength.score <= 3
-                                  ? 'bg-red-500'
-                                  : strength.score <= 5
-                                  ? 'bg-yellow-500'
-                                  : 'bg-green-500'
-                              }`}
-                              style={{ width: `${(strength.score / 7) * 100}%` }}
-                            />
-                          </div>
-                          <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                            {strength.label}
-                          </span>
-                        </div>
-                        {strength.feedback.length > 0 && (
-                          <ul className="text-xs text-gray-600 dark:text-gray-400 space-y-1 mt-2">
-                            {strength.feedback.map((fb, i) => (
-                              <li key={i}>• {fb}</li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    )}
+                    <PassphraseStrengthMeter passphrase={passphrase} />
                   </div>
 
                   {passphrase && (
@@ -533,20 +562,24 @@ export default function Index() {
           )}
         </div>
 
-        <div className="mt-6 text-center">
-          <button
-            type="button"
-            onClick={() => setShowSwitchVaultProviderSelect(true)}
-            className="text-sm text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-          >
-            {t('welcome.switchVaultLink')}
-          </button>
-        </div>
+        {!vaultReadProblem && (
+          <div className="mt-6 text-center">
+            <button
+              type="button"
+              onClick={() => setShowSwitchVaultProviderSelect(true)}
+              className="text-sm text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+            >
+              {t('welcome.switchVaultLink')}
+            </button>
+          </div>
+        )}
 
         <div className="mt-8 text-center text-sm text-gray-600 dark:text-gray-400">
-          <p>
-            {t('welcome.localStorageNote')}
-          </p>
+          {!vaultReadProblem && (
+            <p>
+              {(isFirstRun ? !skipEncryption : isEncrypted) ? t('welcome.localStorageNote') : t('welcome.localStorageNoteUnencrypted')}
+            </p>
+          )}
           <p className="mt-1">
             {t('welcome.noServerNote')}
           </p>

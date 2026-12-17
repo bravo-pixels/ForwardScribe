@@ -1,8 +1,17 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
-import type { Plan, Document, DocumentAttachment, SensitivityLevel } from '~/types';
-import { createVaultKey, encryptPlanWithKey, decryptPlanWithKey, PBKDF2_ITERATIONS_CURRENT, type RawEncryptedData, type VaultKey } from './crypto';
-import { saveEncryptedPlan, loadEncryptedPlan, savePlainPlan, loadPlainPlan, hasExistingPlan, clearAllData, getVaultDir, setVaultDir, isVaultUnchangedOnDisk, flushPendingVaultWrite, archiveVault, VaultStaleError } from './vault-storage';
+import type { Plan, AuditLog, Document, DocumentAttachment, SensitivityLevel } from '~/types';
+import { createVaultKey, encryptPlanWithKey, decryptPlanWithKey, PBKDF2_ITERATIONS_CURRENT, type VaultKey } from './crypto';
+import { saveEncryptedPlan, savePlainPlan, loadVault, createEncryptedVault, createPlainVault, hasExistingPlan, clearAllData, getVaultDir, setVaultDir, archiveVault, resolveConflict, queueVaultTask, getRememberedEncryption, rememberEncryption, VAULT_FILENAME, UnsavedChangesError, UnsupportedVaultFormatError, VaultReadError, VaultStaleError, type LoadedVault, type VaultReadProblem, type VaultVersion } from './vault-storage';
+import { composePassphrase, isSamePassphrase, tryPassphraseForms } from './passphrase';
 import { generateDemoData } from './demo-data';
+
+export type StaleWrite = 'changed' | 'missing';
+export type LockReason = 'cannot-open' | 'newer-version' | 'encryption-added' | 'encryption-removed';
+
+interface SaveOptions {
+  // False for a change that should be dropped if it can't be written, such as a restore.
+  keepIfNotSaved?: boolean;
+}
 
 interface SessionContextType {
   plan: Plan | null;
@@ -10,15 +19,24 @@ interface SessionContextType {
   vaultDirConfigured: boolean | null;
   isFirstRun: boolean | null;
   isEncrypted: boolean;
+  // Set when the vault couldn't be read; isFirstRun is null while it is.
+  vaultReadProblem: VaultReadProblem | null;
   refreshFirstRunStatus: () => Promise<void>;
   chooseVaultDir: (path: string) => Promise<void>;
   unlock: (passphrase?: string) => Promise<void>;
   lock: () => void;
-  savePlan: (plan: Plan, auditAction?: string, auditDetails?: string, changes?: string[]) => Promise<void>;
+  savePlan: (plan: Plan, auditAction?: string, auditDetails?: string, changes?: string[], options?: SaveOptions) => Promise<void>;
+  // Unlocked: the open binder has edits that aren't on disk. Locked: such edits are being
+  // held for the next unlock.
+  hasUnsavedChanges: boolean;
+  retrySave: () => Promise<void>;
+  discardHeldChanges: () => Promise<void>;
   createNewPlan: (title: string, passphrase?: string) => Promise<void>;
   createDemoPlan: (passphrase?: string) => Promise<void>;
   addEncryption: (passphrase: string) => Promise<void>;
   changePassphrase: (currentPassphraseInput: string, newPassphrase: string) => Promise<void>;
+  // Whether this is the passphrase of the open binder. Always false if it isn't encrypted.
+  isCurrentPassphrase: (passphrase: string) => boolean;
   // PBKDF2 rounds the unlocked vault uses; null when locked or unencrypted.
   vaultIterations: number | null;
   upgradeVaultSecurity: () => Promise<void>;
@@ -26,10 +44,19 @@ interface SessionContextType {
   error: string | null;
   clearError: () => void;
   timeUntilAutoLock: number;
-  staleWriteBlocked: boolean;
+  // Set when a save was refused because the vault on disk isn't the one that was opened.
+  staleWrite: StaleWrite | null;
+  // Why the session locked by itself, for the start screen. Null after an ordinary lock.
+  lockReason: LockReason | null;
   cancelStaleWrite: () => void;
   reloadVaultAfterStaleWrite: () => Promise<void>;
   vaultRefreshedAt: number | null;
+  // Settles a sync conflict and brings the open binder into line with the version kept.
+  // Resolves to false, with nothing changed, if the user won't give up unsaved edits for it.
+  resolveVaultConflict: (keep: string, reject: string[], confirmDiscard: () => Promise<boolean>) => Promise<boolean>;
+  // Finishes saving before the window closes. Resolves to whether it may close. If there are
+  // edits that still can't be written, confirmLoss is given the reason and decides.
+  prepareToClose: (confirmLoss: (reason: string) => Promise<boolean>) => Promise<boolean>;
   pdfReminderDismissed: boolean;
   dismissPdfReminder: () => void;
 }
@@ -37,21 +64,120 @@ interface SessionContextType {
 const SessionContext = createContext<SessionContextType | null>(null);
 
 const DEFAULT_AUTO_LOCK_MINUTES = 10;
+const SLOW_READ_MS = 5000;
 const COUNTDOWN_START = 60 * 1000;
 const ACTIVITY_CHANNEL_NAME = 'forwardscribe-activity';
 
-let currentPassphrase: string | null = null;
-// The key every save encrypts with, derived once from the passphrase. It carries the
-// salt and PBKDF2 round count of the vault on disk as last read or written, so a save
-// never lowers what another device upgraded it to. New keys (a new binder, demo data,
-// adding encryption) start at the current count.
-let currentKey: VaultKey | null = null;
-
-// Derives the key for a vault read from disk and opens it with that key.
-async function openVault(data: RawEncryptedData, passphrase: string): Promise<{ plan: Plan; vaultKey: VaultKey }> {
-  const vaultKey = await createVaultKey(passphrase, data.iterations, data.salt);
-  return { plan: await decryptPlanWithKey(data, vaultKey.key), vaultKey };
+// The binder open in this session and what it takes to save it. Locking drops the session's
+// reference; a save already in the queue keeps its own, so it can still finish. Opening the
+// vault again makes a new one. Only queued tasks may change one (see queueVaultTask).
+interface OpenVault {
+  // The contents of vault.enc that `plan` was opened from or last saved as.
+  version: VaultVersion;
+  plan: Plan;
+  // The key every save encrypts with, derived once from the passphrase, or null if the vault
+  // isn't encrypted. It carries the salt and PBKDF2 round count of the vault on disk as last
+  // read or written, so a save never lowers what another device upgraded it to. New keys (a
+  // new binder, demo data, adding encryption) start at the current count.
+  key: VaultKey | null;
+  passphrase: string | null;
+  // `plan` has edits that couldn't be written. Cleared by the next write that works.
+  unsaved: boolean;
+  // The log entry for this unlock, already in `plan`, until a write has put it on disk. Just
+  // opening the binder must not change the vault: two people doing that would make a conflict.
+  unwrittenUnlock: AuditLog | null;
 }
+
+// A plan's own isEncrypted only records how it was stored when it was written, and a
+// restored backup carries the value of the binder it came from. What counts is how the
+// open vault is stored, so every plan entering the session is stamped with that.
+function normalizeLoadedPlan(loaded: Plan, encrypted: boolean): Plan {
+  return { ...ensurePlanStructure(loaded), isEncrypted: encrypted };
+}
+
+// Derives the key for an encrypted vault read from disk and opens it with that key.
+async function openLoadedVault(loaded: LoadedVault, passphrase: string | null): Promise<OpenVault> {
+  const { version } = loaded;
+  if (!loaded.isEncrypted) {
+    return { version, plan: normalizeLoadedPlan(loaded.plan, false), key: null, passphrase: null, unsaved: false, unwrittenUnlock: null };
+  }
+  if (!passphrase) {
+    throw new Error('Passphrase required for encrypted plan');
+  }
+  // Keeps the form that worked, so the vault goes on using the passphrase it was made with.
+  return tryPassphraseForms(passphrase, async (form) => {
+    const key = await createVaultKey(form, loaded.data.iterations, loaded.data.salt);
+    const plan = await decryptPlanWithKey(loaded.data, key.key);
+    return { version, plan: normalizeLoadedPlan(plan, true), key, passphrase: form, unsaved: false, unwrittenUnlock: null };
+  });
+}
+
+// Replaces the vault on disk, then updates `vault` to match. If it throws, neither changed.
+// The key alone decides how the vault is stored, so nothing is ever written as plain text
+// while the session holds one.
+async function writeOpenVault(
+  vault: OpenVault,
+  nextPlan: Plan,
+  { key, passphrase }: Pick<OpenVault, 'key' | 'passphrase'> = vault
+): Promise<void> {
+  const isEncrypted = key !== null;
+  const plan = nextPlan.isEncrypted === isEncrypted ? nextPlan : { ...nextPlan, isEncrypted };
+  if (key) {
+    await saveEncryptedPlan(await encryptPlanWithKey(plan, key), vault.version);
+  } else {
+    await savePlainPlan(plan, vault.version);
+  }
+  Object.assign(vault, { plan, key, passphrase, unsaved: false, unwrittenUnlock: null });
+}
+
+// What's kept in memory of a locked binder whose edits couldn't be written: the same thing
+// that would have gone to disk, so an encrypted binder needs its passphrase to open again.
+async function sealVault({ version, plan, key }: OpenVault): Promise<LoadedVault> {
+  return key
+    ? { version, isEncrypted: true, data: await encryptPlanWithKey(plan, key) }
+    : { version, isEncrypted: false, plan };
+}
+
+// Writes a held binder as it is, which needs no passphrase.
+async function writeHeldVault(held: LoadedVault): Promise<void> {
+  if (held.isEncrypted) {
+    await saveEncryptedPlan(held.data, held.version);
+  } else {
+    await savePlainPlan(held.plan, held.version);
+  }
+}
+
+function auditEntry(action: string, details: string, changes?: string[]): AuditLog {
+  return { id: crypto.randomUUID(), action, details, changes, timestamp: new Date().toISOString() };
+}
+
+function withAuditEntry(plan: Plan, entry: AuditLog): Plan {
+  return { ...plan, auditLogs: [...(plan.auditLogs || []), entry] };
+}
+
+// Logs an unlock in memory only. The next edit writes it.
+function logUnlock(vault: OpenVault, entry: AuditLog): void {
+  Object.assign(vault, { plan: withAuditEntry(vault.plan, entry), unwrittenUnlock: entry });
+}
+
+// The vault on disk isn't stored the way this session expected: someone turned encryption on
+// or off on another device, or the file was swapped for another one.
+class EncryptionChangedError extends Error {
+  constructor(readonly isEncryptedNow: boolean) {
+    super(isEncryptedNow ? 'This vault is encrypted now. Enter its passphrase.' : 'This vault is no longer encrypted.');
+    this.name = 'EncryptionChangedError';
+  }
+}
+
+function lockReasonFor(reloadError: unknown): LockReason | null {
+  // VaultReadProblemScreen explains this one.
+  if (reloadError instanceof VaultReadError) return null;
+  if (reloadError instanceof EncryptionChangedError) {
+    return reloadError.isEncryptedNow ? 'encryption-added' : 'encryption-removed';
+  }
+  return reloadError instanceof UnsupportedVaultFormatError ? 'newer-version' : 'cannot-open';
+}
+
 let activityChannel: BroadcastChannel | null = null;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -195,6 +321,16 @@ export function withDefaultSensitivity<T extends { sensitivity?: SensitivityLeve
   return { ...item, sensitivity: item.sensitivity ?? 'normal' };
 }
 
+// Versions before 1.3.1 logged the old and new values of a changed field, such as
+// "securityRecovery.backupCodes: 'old' -> 'new'". Keeps only the field's name.
+function withoutLoggedValues(log: AuditLog): AuditLog {
+  if (!Array.isArray(log?.changes)) return log;
+  return {
+    ...log,
+    changes: log.changes.map((change) => String(change).replace(/^([^:']*): '[\s\S]*' -> '[\s\S]*'$/, '$1: Value changed')),
+  };
+}
+
 export function ensurePlanStructure(plan: Plan): Plan {
   const defaults = createEmptyPlan(plan.title || 'My Plan', plan.isEncrypted || false);
 
@@ -285,7 +421,7 @@ export function ensurePlanStructure(plan: Plan): Plan {
     },
     notes: (plan.notes || defaults.notes).map(withDefaultSensitivity),
     home: (plan.home || defaults.home).map(withDefaultSensitivity),
-    auditLogs: plan.auditLogs || defaults.auditLogs,
+    auditLogs: (plan.auditLogs || defaults.auditLogs).map(withoutLoggedValues),
   };
 }
 
@@ -296,21 +432,25 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [vaultDirConfigured, setVaultDirConfigured] = useState<boolean | null>(null);
   const [isFirstRun, setIsFirstRun] = useState<boolean | null>(null);
   const [isEncrypted, setIsEncrypted] = useState(false);
+  const [vaultReadProblem, setVaultReadProblem] = useState<VaultReadProblem | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lastActivity, setLastActivity] = useState(Date.now());
   const [timeUntilAutoLock, setTimeUntilAutoLock] = useState(DEFAULT_AUTO_LOCK_MINUTES * 60 * 1000);
-  const [staleWriteBlocked, setStaleWriteBlocked] = useState(false);
+  const [staleWrite, setStaleWrite] = useState<StaleWrite | null>(null);
+  const [lockReason, setLockReason] = useState<LockReason | null>(null);
   const [vaultRefreshedAt, setVaultRefreshedAt] = useState<number | null>(null);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [pdfReminderDismissed, setPdfReminderDismissed] = useState(false);
 
-  const isLockedRef = useRef(isLocked);
-  // Saves run one at a time, in the order they were made. pendingPlanRef is the binder
-  // as it will be once every save started so far has finished.
-  const saveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
-  const pendingPlanRef = useRef<Plan | null>(null);
-  useEffect(() => { isLockedRef.current = isLocked; }, [isLocked]);
-  const isEncryptedRef = useRef(isEncrypted);
-  useEffect(() => { isEncryptedRef.current = isEncrypted; }, [isEncrypted]);
+  // Numbers each first-run check, so only the latest one's answer is used: a slow read of
+  // one folder can finish after the user has switched to another or created a binder.
+  const firstRunCheckRef = useRef(0);
+  const openVaultRef = useRef<OpenVault | null>(null);
+  // Edits that couldn't be saved before the session locked. Only set while it's locked.
+  const heldVaultRef = useRef<LoadedVault | null>(null);
+  // Counts changes to the open binder that were refused and not kept in it. The screen they
+  // were made on says so, and may have the only copy.
+  const refusedChangesRef = useRef(0);
 
   // Deliberately runs once (empty deps), not on every vaultDirConfigured change:
   // checkVaultDir() itself calls setVaultDirConfigured, and depending on that state
@@ -333,25 +473,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   // Same reasoning as above: must not depend on isFirstRun, since checkFirstRun()
   // sets it. Depending on it caused this effect to re-fire immediately after
-  // createNewPlan() flipped isFirstRun to false, re-reading the vault file before
-  // the just-scheduled (debounced) write had landed on disk — the stale "no vault
-  // yet" read then stomped isEncrypted back to false right after encryption was
-  // enabled, out from under the just-set isEncrypted: true.
+  // createNewPlan() flipped isFirstRun to false.
   useEffect(() => {
     if (vaultDirConfigured !== true) return;
-
-    let resolved = false;
-    checkFirstRun().finally(() => { resolved = true; });
-
-    const timeout = setTimeout(() => {
-      if (!resolved) {
-        console.warn('checkFirstRun timeout - defaulting to first run');
-        setIsFirstRun(true);
-        setIsEncrypted(false);
-      }
-    }, 5000);
-
-    return () => clearTimeout(timeout);
+    checkFirstRun();
   }, [vaultDirConfigured]);
 
   const checkVaultDir = async () => {
@@ -366,6 +491,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const chooseVaultDir = async (path: string) => {
     await setVaultDir(path);
+    setLockReason(null);
     setVaultDirConfigured(true);
   };
 
@@ -375,45 +501,111 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // shown - but the result itself (computed from the not-yet-resolved vault.enc) goes
   // stale the instant the conflict is resolved and a real vault.enc appears. ConflictGate
   // calls the exposed version after resolving to force a fresh read.
+  // A vault that can't be read, or is slow to read, is reported as a problem and never as a
+  // first run. A slow read keeps going and replaces that report when it finishes.
   const checkFirstRun = async () => {
+    const check = ++firstRunCheckRef.current;
+    const isLatest = () => firstRunCheckRef.current === check;
+    if (heldVaultRef.current) {
+      // Unlocking opens the held copy, whatever state the folder is in.
+      setIsFirstRun(false);
+      setIsEncrypted(heldVaultRef.current.isEncrypted);
+      setVaultReadProblem(null);
+      return;
+    }
+    const reportProblem = (problem: VaultReadProblem) => {
+      if (!isLatest()) return;
+      setIsFirstRun(null);
+      setVaultReadProblem(problem);
+    };
+
+    const slowTimer = setTimeout(() => reportProblem({ reason: 'slow', message: '' }), SLOW_READ_MS);
     try {
       const { exists, isEncrypted: encrypted } = await hasExistingPlan();
+      const wasEncrypted = exists ? await getRememberedEncryption() : null;
+      if (!isLatest()) return;
+      if (wasEncrypted !== null) {
+        // Says so if the file was swapped while nobody was looking, and stops once it's right.
+        setLockReason((reason) => {
+          if (encrypted !== wasEncrypted) return encrypted ? 'encryption-added' : 'encryption-removed';
+          return reason === 'encryption-added' || reason === 'encryption-removed' ? null : reason;
+        });
+      }
       setIsFirstRun(!exists);
       setIsEncrypted(encrypted);
+      setVaultReadProblem(null);
     } catch (error) {
       console.error('Failed to check for existing plan:', error);
-      setIsFirstRun(true);
-      setIsEncrypted(false);
+      reportProblem(
+        error instanceof VaultReadError ? error.problem : { reason: 'other', message: String(error) }
+      );
+    } finally {
+      clearTimeout(slowTimer);
     }
   };
 
-  // Re-reads the vault from disk when its mtime has moved since our last read/write,
-  // i.e. another device wrote it via the sync provider. No-op if locked (nothing to
-  // refresh into) or if the mtime hasn't actually changed.
-  const refreshVaultFromDiskIfChanged = useCallback(async () => {
-    if (isLockedRef.current) return;
-    try {
-      const unchanged = await isVaultUnchangedOnDisk();
-      if (unchanged) return;
+  // Shows `vault` as the open binder, unless the session has been locked or has moved on to
+  // another copy since the caller started working with it.
+  const showVault = (vault: OpenVault) => {
+    if (openVaultRef.current !== vault) return;
+    setPlan(vault.plan);
+    setIsEncrypted(vault.key !== null);
+    setVaultIterations(vault.key?.iterations ?? null);
+    setHasUnsavedChanges(vault.unsaved);
+    void rememberEncryption(vault.key !== null);
+  };
 
-      if (isEncryptedRef.current) {
-        if (!currentPassphrase) return;
-        const encryptedData = await loadEncryptedPlan();
-        if (!encryptedData) return;
-        const opened = await openVault(encryptedData, currentPassphrase);
-        currentKey = opened.vaultKey;
-        setVaultIterations(opened.vaultKey.iterations);
-        setPlan(ensurePlanStructure(opened.plan));
-      } else {
-        const plainPlan = await loadPlainPlan();
-        if (!plainPlan) return;
-        setPlan(ensurePlanStructure(plainPlan));
+  // Re-reads the vault from disk when its contents are no longer the ones this session
+  // opened or saved, i.e. another device wrote it via the sync provider. No-op if locked
+  // (nothing to refresh into). If the changed vault can't be opened, the session locks and
+  // the start screen says why: what's on screen is out of date and can't be saved.
+  //
+  // A check nobody asked for only locks once it has seen a change. Failing to read the file
+  // doesn't show there was one, and saving stays blocked until it can be read again.
+  const reloadOpenVault = async (isRequested: boolean) => {
+    const vault = openVaultRef.current;
+    if (!vault) return;
+    let mustReload = isRequested;
+    try {
+      const loaded = await loadVault();
+      if (!loaded) {
+        // Locking would throw away what may now be the only copy.
+        if (isRequested && openVaultRef.current === vault) setStaleWrite('missing');
+        return;
       }
+      // When asked, reopen even an unchanged vault, unless that would drop unsaved edits for
+      // no reason: discarding them because of a change elsewhere takes an actual change.
+      if (loaded.version.hash === vault.version.hash && (!isRequested || vault.unsaved)) return;
+      mustReload = true;
+      if (!isRequested && vault.unsaved) {
+        // Reloading would drop edits that exist nowhere else, so the user decides.
+        if (openVaultRef.current === vault) setStaleWrite('changed');
+        return;
+      }
+      if (loaded.isEncrypted !== (vault.key !== null)) {
+        throw new EncryptionChangedError(loaded.isEncrypted);
+      }
+
+      const reopened = await openLoadedVault(loaded, vault.passphrase);
+      if (openVaultRef.current !== vault) return;
+      if (vault.unwrittenUnlock) logUnlock(reopened, vault.unwrittenUnlock);
+      openVaultRef.current = reopened;
+      showVault(reopened);
       setVaultRefreshedAt(Date.now());
+      setStaleWrite(null);
     } catch (err) {
-      console.error('Failed to refresh vault after external change:', err);
+      console.error('Failed to reload the vault:', err);
+      if (!mustReload || openVaultRef.current !== vault) return;
+      // The user chose to discard their edits for the version on disk. If that can't even be
+      // read, hold on to them after all.
+      if (isRequested && !(err instanceof VaultReadError)) vault.unsaved = false;
+      lockSession(lockReasonFor(err));
+      // Finds out how the vault on disk is stored now, or why it can't be read.
+      await checkFirstRun();
     }
-  }, []);
+  };
+
+  const reloadVault = useCallback((isRequested: boolean) => queueVaultTask(() => reloadOpenVault(isRequested)), []);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return;
@@ -425,7 +617,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       .then(({ getCurrentWindow }) => {
         if (cancelled) return;
         return getCurrentWindow().onFocusChanged(({ payload: focused }) => {
-          if (focused) refreshVaultFromDiskIfChanged();
+          if (focused) void reloadVault(false);
         });
       })
       .then((fn) => {
@@ -443,14 +635,34 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       cancelled = true;
       unlisten?.();
     };
-  }, [refreshVaultFromDiskIfChanged]);
+  }, [reloadVault]);
 
-  const cancelStaleWrite = () => setStaleWriteBlocked(false);
+  const cancelStaleWrite = () => setStaleWrite(null);
 
   const reloadVaultAfterStaleWrite = async () => {
-    setStaleWriteBlocked(false);
-    await refreshVaultFromDiskIfChanged();
+    setStaleWrite(null);
+    await reloadVault(true);
   };
+
+  // One queued task, so saves made before the conflict was noticed are settled first, and
+  // nothing can be saved between the file changing and the binder following it.
+  const resolveVaultConflict = (keep: string, reject: string[], confirmDiscard: () => Promise<boolean>) =>
+    queueVaultTask(async () => {
+      const isKeepingCurrent = keep === VAULT_FILENAME;
+      const hasEditsToLose = !isKeepingCurrent && (openVaultRef.current?.unsaved || heldVaultRef.current !== null);
+      if (hasEditsToLose && !(await confirmDiscard())) return false;
+
+      await resolveConflict(keep, reject);
+
+      if (hasEditsToLose) {
+        if (openVaultRef.current) openVaultRef.current.unsaved = false;
+        heldVaultRef.current = null;
+        setHasUnsavedChanges(false);
+      }
+      // Keeping the current version also keeps unsaved edits, with the banner to save them.
+      await reloadOpenVault(!isKeepingCurrent);
+      return true;
+    });
 
   const resetActivity = useCallback(() => {
     const now = Date.now();
@@ -517,177 +729,221 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, [isLocked, lastActivity, autoLockTimeoutMs]);
 
-  const rememberKey = (vaultKey: VaultKey | null) => {
-    currentKey = vaultKey;
-    setVaultIterations(vaultKey?.iterations ?? null);
-  };
-
   const unlock = async (passphrase?: string) => {
     try {
       setError(null);
 
-      if (isEncrypted) {
-        if (!passphrase) {
-          throw new Error('Passphrase required for encrypted plan');
-        }
-        const encryptedData = await loadEncryptedPlan();
-        if (!encryptedData) {
+      const vault = await queueVaultTask(async () => {
+        const held = heldVaultRef.current;
+        const loaded = held ?? await loadVault();
+        if (!loaded) {
           throw new Error('No saved plan found');
         }
-        const opened = await openVault(encryptedData, passphrase);
-        const normalizedPlan = ensurePlanStructure(opened.plan);
-        currentPassphrase = passphrase;
-        rememberKey(opened.vaultKey);
-        setPlan(normalizedPlan);
-      } else {
-        const plainPlan = await loadPlainPlan();
-        if (!plainPlan) {
-          throw new Error('No saved plan found');
+        if (loaded.isEncrypted !== isEncrypted) {
+          throw new EncryptionChangedError(loaded.isEncrypted);
         }
-        const normalizedPlan = ensurePlanStructure(plainPlan);
-        currentPassphrase = null;
-        rememberKey(null);
-        setPlan(normalizedPlan);
-      }
-
-      setIsLocked(false);
-      setLastActivity(Date.now());
-      
-      // We can't easily save the plan here without re-encrypting, so we'll just log this unlock event
-      // if we have a plan in state, but wait, we need to save the plan with the new audit log.
-      // Easiest is to push to the newly loaded plan, then save it immediately.
-      // But we can avoid doing the side-effect here and instead log on the first action, OR
-      // we can do a background save. Let's do a background save if it's safe.
-      setPlan(prev => {
-        if (!prev) return prev;
-        const newPlan = { ...prev };
-        newPlan.auditLogs = [...(newPlan.auditLogs || []), {
-          id: crypto.randomUUID(),
-          action: 'unlock',
-          details: 'Plan unlocked and accessed',
-          timestamp: new Date().toISOString()
-        }];
-        
-        // Background save to persist the unlock event
-        (async () => {
-          try {
-            if (newPlan.isEncrypted && currentKey) {
-              const encryptedData = await encryptPlanWithKey(newPlan, currentKey);
-              await saveEncryptedPlan(encryptedData);
-            } else if (!newPlan.isEncrypted) {
-              await savePlainPlan(newPlan);
-            }
-          } catch (e) {
-            console.error('Failed to log unlock event', e);
-          }
-        })();
-        
-        return newPlan;
+        const opened = await openLoadedVault(loaded, passphrase ?? null);
+        logUnlock(opened, auditEntry('unlock', 'Plan unlocked and accessed'));
+        opened.unsaved = held !== null;
+        openVaultRef.current = opened;
+        heldVaultRef.current = null;
+        return opened;
       });
 
+      showVault(vault);
+      setIsLocked(false);
+      setLockReason(null);
+      setLastActivity(Date.now());
+
+      // Nothing to write unless edits were held from before locking.
+      if (!vault.unsaved) return;
+      queueVaultTask(() => writeOpenVault(vault, vault.plan)).then(
+        () => showVault(vault),
+        (err) => {
+          console.error('Failed to save after unlocking:', err);
+          if (err instanceof VaultStaleError && openVaultRef.current === vault) {
+            setStaleWrite('changed');
+          }
+        }
+      );
     } catch (err) {
+      if (err instanceof VaultReadError) {
+        setIsFirstRun(null);
+        setVaultReadProblem(err.problem);
+        throw err;
+      }
+      if (err instanceof EncryptionChangedError) {
+        // The start screen was drawn for the other kind of vault. Switch it over, and leave
+        // opening this one to the user rather than doing it without saying so.
+        setIsEncrypted(err.isEncryptedNow);
+        setLockReason(lockReasonFor(err));
+        throw err;
+      }
       setError(err instanceof Error ? err.message : 'Failed to unlock');
       throw err;
     }
   };
 
-  const lock = () => {
-    // Mirrors the window-close flush (vault-storage.ts's onCloseRequested handler):
-    // without this, a debounced write (500ms) still pending when the user locks
-    // right after an edit would never land, silently losing that edit.
-    flushPendingVaultWrite().catch((err) => {
-      console.error('Failed to flush pending write before locking:', err);
-    });
-    currentPassphrase = null;
-    rememberKey(null);
+  const lock = () => lockSession(null);
+
+  const lockSession = (reason: LockReason | null) => {
+    // Saves still in the queue hold their own reference to the vault and its key, so they
+    // finish, but nothing they do can bring the binder back on screen.
+    const vault = openVaultRef.current;
+    if (vault) void queueVaultTask(() => holdUnsavedChanges(vault));
+    openVaultRef.current = null;
+    setHasUnsavedChanges(false);
+    setVaultIterations(null);
     setPlan(null);
     setIsLocked(true);
     setTimeUntilAutoLock(autoLockTimeoutMs);
     setPdfReminderDismissed(false);
+    setStaleWrite(null);
+    setLockReason(reason);
   };
+
+  // Runs after every save made before locking. Tries once more to write edits that failed, and
+  // if that fails too, holds them for the next unlock.
+  const holdUnsavedChanges = async (vault: OpenVault) => {
+    if (!vault.unsaved) return;
+    try {
+      await writeOpenVault(vault, vault.plan);
+    } catch (err) {
+      console.error('Failed to save before locking, holding the changes:', err);
+      heldVaultRef.current = await sealVault(vault);
+      setHasUnsavedChanges(true);
+      await checkFirstRun();
+    }
+  };
+
+  const discardHeldChanges = () => queueVaultTask(async () => {
+    if (!heldVaultRef.current) return;
+    heldVaultRef.current = null;
+    setHasUnsavedChanges(false);
+    setError(null);
+    await checkFirstRun();
+  });
 
   const dismissPdfReminder = () => setPdfReminderDismissed(true);
 
-  const savePlan = (edit: Plan, auditAction?: string, auditDetails?: string, changes?: string[]): Promise<void> => {
-    // `plan` is the binder this render handed to the caller, so it's what `edit` was
-    // copied from.
-    const latest = pendingPlanRef.current ?? plan;
-    const updatedPlan: Plan = { ...(plan && latest ? (rebaseEdit(plan, edit, latest) as Plan) : edit) };
-
-    // Stamped here rather than once the write starts, so a save made right after this
-    // one builds on this audit entry instead of dropping it.
-    updatedPlan.updatedAt = new Date().toISOString();
-
-    if (auditAction && auditDetails) {
-      updatedPlan.auditLogs = [...(updatedPlan.auditLogs || []), {
-        id: crypto.randomUUID(),
-        action: auditAction,
-        details: auditDetails,
-        changes: changes,
-        timestamp: new Date().toISOString()
-      }];
-    }
-
-    const retention = updatedPlan.preferences?.auditLogRetention || 'all';
-    if (retention !== 'all' && updatedPlan.auditLogs && updatedPlan.auditLogs.length > 0) {
-      const sortedLogs = [...updatedPlan.auditLogs].sort(
-        (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-      );
-
-      if (retention === '1000') {
-        updatedPlan.auditLogs = sortedLogs.slice(0, 1000).reverse(); // keeping chronological order where latest is last
-      } else if (retention === '30d' || retention === '90d') {
-        const days = retention === '30d' ? 30 : 90;
-        const cutoff = new Date();
-        cutoff.setDate(cutoff.getDate() - days);
-        updatedPlan.auditLogs = sortedLogs.filter(
-          log => new Date(log.timestamp) >= cutoff
-        ).reverse();
+  // The one way to change the open vault. Changes run one at a time, in the order they were
+  // made, each on top of the result of the one before. Resolves once the file has been
+  // replaced, and rejects if it wasn't. UnsavedChangesError means the change is in the open
+  // binder all the same; after any other error the binder is as it was.
+  const queueSave = (change: (vault: OpenVault) => Promise<void>, fallbackError: string): Promise<void> => {
+    const vault = openVaultRef.current;
+    return queueVaultTask(async () => {
+      const isStillOpen = () => openVaultRef.current === vault;
+      try {
+        if (!vault) {
+          throw new Error('No plan loaded');
+        }
+        if (isStillOpen()) setError(null);
+        await change(vault);
+        if (isStillOpen()) {
+          showVault(vault);
+          resetActivity();
+        }
+      } catch (err) {
+        if (err instanceof UnsavedChangesError) {
+          if (vault) showVault(vault);
+        } else if (isStillOpen()) {
+          refusedChangesRef.current++;
+          if (err instanceof VaultStaleError) setStaleWrite('changed');
+          setError(err instanceof Error ? err.message : fallbackError);
+        }
+        throw err;
       }
-    }
-
-    pendingPlanRef.current = updatedPlan;
-
-    const run = saveQueueRef.current.then(() => writePlan(updatedPlan));
-    saveQueueRef.current = run.catch(() => {}).then(() => {
-      if (pendingPlanRef.current === updatedPlan) pendingPlanRef.current = null;
     });
-    return run;
   };
 
-  const writePlan = async (updatedPlan: Plan) => {
-    try {
-      setError(null);
+  const savePlan = (edit: Plan, auditAction?: string, auditDetails?: string, changes?: string[], { keepIfNotSaved = true }: SaveOptions = {}): Promise<void> => {
+    // The binder this render handed to the caller, so it's what `edit` was copied from.
+    const base = plan;
+    return queueSave(async (vault) => {
+      let updatedPlan: Plan = { ...(base ? (rebaseEdit(base, edit, vault.plan) as Plan) : edit) };
+      updatedPlan.updatedAt = new Date().toISOString();
 
-      const unchanged = await isVaultUnchangedOnDisk();
-      if (!unchanged) {
-        setStaleWriteBlocked(true);
-        throw new VaultStaleError();
+      if (auditAction && auditDetails) {
+        updatedPlan = withAuditEntry(updatedPlan, auditEntry(auditAction, auditDetails, changes));
       }
 
-      if (updatedPlan.isEncrypted) {
-        if (!currentKey) {
-          throw new Error('No passphrase available');
+      const retention = updatedPlan.preferences?.auditLogRetention || 'all';
+      if (retention !== 'all' && updatedPlan.auditLogs && updatedPlan.auditLogs.length > 0) {
+        const sortedLogs = [...updatedPlan.auditLogs].sort(
+          (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+        );
+
+        if (retention === '1000') {
+          updatedPlan.auditLogs = sortedLogs.slice(0, 1000).reverse(); // keeping chronological order where latest is last
+        } else if (retention === '30d' || retention === '90d') {
+          const days = retention === '30d' ? 30 : 90;
+          const cutoff = new Date();
+          cutoff.setDate(cutoff.getDate() - days);
+          updatedPlan.auditLogs = sortedLogs.filter(
+            log => new Date(log.timestamp) >= cutoff
+          ).reverse();
         }
-        const encryptedData = await encryptPlanWithKey(updatedPlan, currentKey);
-        await saveEncryptedPlan(encryptedData);
-      } else {
-        await savePlainPlan(updatedPlan);
       }
 
-      setPlan(updatedPlan);
-      resetActivity();
+      try {
+        await writeOpenVault(vault, updatedPlan);
+      } catch (err) {
+        // With the binder open, a change made elsewhere is for the user to settle, and the
+        // form still has the edit. Once it's locked there's no form to go back to.
+        const isUsersChoice = err instanceof VaultStaleError && openVaultRef.current !== null;
+        if (!keepIfNotSaved || isUsersChoice) throw err;
+        Object.assign(vault, { plan: updatedPlan, unsaved: true });
+        throw new UnsavedChangesError(err);
+      }
+    }, 'Failed to save plan');
+  };
+
+  const retrySave = () => queueSave((vault) => writeOpenVault(vault, vault.plan), 'Failed to save plan');
+
+  // Re-encrypts the vault with a new key. The session keeps the old key and passphrase until
+  // the file has been replaced, so a failure leaves both the vault and the session as they were.
+  const replaceKey = async (
+    vault: OpenVault,
+    passphrase: string,
+    iterations: number,
+    auditAction: string,
+    auditDetails: string
+  ) => {
+    const key = await createVaultKey(passphrase, iterations);
+    // Locked before anything was written: nobody is there to see that the passphrase changed.
+    if (openVaultRef.current !== vault) {
+      throw new Error('The binder was locked, so nothing was changed');
+    }
+    await writeOpenVault(vault, withAuditEntry(vault.plan, auditEntry(auditAction, auditDetails)), { key, passphrase });
+  };
+
+  // Writes a brand-new binder and opens it. Fails without touching anything if the folder
+  // already has one, and then looks at the folder again so the right screen is shown.
+  const openNewBinder = async (newPlan: Plan, typedPassphrase: string | undefined) => {
+    const passphrase = typedPassphrase && composePassphrase(typedPassphrase);
+    try {
+      const key = passphrase ? await createVaultKey(passphrase, PBKDF2_ITERATIONS_CURRENT) : null;
+      const version = await queueVaultTask(async () =>
+        key ? createEncryptedVault(await encryptPlanWithKey(newPlan, key)) : createPlainVault(newPlan)
+      );
+      firstRunCheckRef.current++;
+      openVaultRef.current = { version, plan: newPlan, key, passphrase: passphrase ?? null, unsaved: false, unwrittenUnlock: null };
+      showVault(openVaultRef.current);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save plan');
+      void checkFirstRun();
       throw err;
     }
+
+    setIsLocked(false);
+    setIsFirstRun(false);
+    setLastActivity(Date.now());
   };
 
-    const createNewPlan = async (title: string, passphrase?: string) => {
+  const createNewPlan = async (title: string, passphrase?: string) => {
     try {
       setError(null);
-      const encrypted = !!passphrase;
-      let newPlan = createEmptyPlan(title, encrypted);
+      const newPlan = createEmptyPlan(title, !!passphrase);
 
       newPlan.auditLogs = [{
         id: crypto.randomUUID(),
@@ -696,22 +952,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         timestamp: new Date().toISOString()
       }];
 
-      if (encrypted && passphrase) {
-        const vaultKey = await createVaultKey(passphrase, PBKDF2_ITERATIONS_CURRENT);
-        await saveEncryptedPlan(await encryptPlanWithKey(newPlan, vaultKey));
-        currentPassphrase = passphrase;
-        rememberKey(vaultKey);
-      } else {
-        await savePlainPlan(newPlan);
-        currentPassphrase = null;
-        rememberKey(null);
-      }
-
-      setPlan(newPlan);
-      setIsLocked(false);
-      setIsFirstRun(false);
-      setIsEncrypted(encrypted);
-      setLastActivity(Date.now());
+      await openNewBinder(newPlan, passphrase || undefined);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create plan');
       throw err;
@@ -721,13 +962,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const createDemoPlan = async (passphrase?: string) => {
     try {
       setError(null);
-      const encrypted = !!passphrase;
       // Routed through ensurePlanStructure (unlike createNewPlan, which starts every
       // array empty and has nothing to backfill) because demo data populates real
       // entries — without this, every entry's sensitivity stays undefined until the
       // next unlock cycle happens to normalize it.
       const demoPlan = ensurePlanStructure(generateDemoData());
-      demoPlan.isEncrypted = encrypted;
+      demoPlan.isEncrypted = !!passphrase;
 
       demoPlan.auditLogs = [{
         id: crypto.randomUUID(),
@@ -736,95 +976,34 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         timestamp: new Date().toISOString()
       }];
 
-      if (encrypted && passphrase) {
-        const vaultKey = await createVaultKey(passphrase, PBKDF2_ITERATIONS_CURRENT);
-        await saveEncryptedPlan(await encryptPlanWithKey(demoPlan, vaultKey));
-        currentPassphrase = passphrase;
-        rememberKey(vaultKey);
-      } else {
-        await savePlainPlan(demoPlan);
-        currentPassphrase = null;
-        rememberKey(null);
-      }
-
-      setPlan(demoPlan);
-      setIsLocked(false);
-      setIsFirstRun(false);
-      setIsEncrypted(encrypted);
-      setLastActivity(Date.now());
+      await openNewBinder(demoPlan, passphrase || undefined);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create demo plan');
       throw err;
     }
   };
 
-  const addEncryption = async (passphrase: string) => {
-    try {
-      setError(null);
-      if (!plan) {
-        throw new Error('No plan loaded');
-      }
-      if (plan.isEncrypted) {
+  const addEncryption = (passphrase: string) =>
+    queueSave(async (vault) => {
+      if (vault.key) {
         throw new Error('Plan is already encrypted');
       }
+      await replaceKey(vault, composePassphrase(passphrase), PBKDF2_ITERATIONS_CURRENT, 'system_encrypt', 'Encryption enabled on the plan');
+    }, 'Failed to add encryption');
 
-      const updatedPlan = { ...plan, isEncrypted: true };
-      
-      updatedPlan.auditLogs = [...(updatedPlan.auditLogs || []), {
-        id: crypto.randomUUID(),
-        action: 'system_encrypt',
-        details: 'Encryption enabled on the plan',
-        timestamp: new Date().toISOString()
-      }];
-
-      const vaultKey = await createVaultKey(passphrase, PBKDF2_ITERATIONS_CURRENT);
-      await saveEncryptedPlan(await encryptPlanWithKey(updatedPlan, vaultKey));
-
-      currentPassphrase = passphrase;
-      rememberKey(vaultKey);
-      setPlan(updatedPlan);
-      setIsEncrypted(true);
-      resetActivity();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to add encryption');
-      throw err;
-    }
-  };
-
-  const changePassphrase = async (currentPassphraseInput: string, newPassphrase: string) => {
-    try {
-      setError(null);
-      if (!plan) {
-        throw new Error('No plan loaded');
-      }
-      if (!plan.isEncrypted) {
+  const changePassphrase = (currentPassphraseInput: string, newPassphrase: string) =>
+    queueSave(async (vault) => {
+      if (!vault.key) {
         throw new Error('Plan is not encrypted');
       }
-      if (!currentPassphrase || !currentKey || currentPassphraseInput !== currentPassphrase) {
+      if (!vault.passphrase || !isSamePassphrase(currentPassphraseInput, vault.passphrase)) {
         throw new Error('Current passphrase is incorrect');
       }
+      await replaceKey(vault, composePassphrase(newPassphrase), vault.key.iterations, 'system_change_passphrase', 'Passphrase changed');
+    }, 'Failed to change passphrase');
 
-      const updatedPlan = { ...plan };
-
-      updatedPlan.auditLogs = [...(updatedPlan.auditLogs || []), {
-        id: crypto.randomUUID(),
-        action: 'system_change_passphrase',
-        details: 'Passphrase changed',
-        timestamp: new Date().toISOString(),
-      }];
-
-      const vaultKey = await createVaultKey(newPassphrase, currentKey.iterations);
-      await saveEncryptedPlan(await encryptPlanWithKey(updatedPlan, vaultKey));
-
-      currentPassphrase = newPassphrase;
-      rememberKey(vaultKey);
-      setPlan(updatedPlan);
-      resetActivity();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to change passphrase');
-      throw err;
-    }
-  };
+  const isCurrentPassphrase = (passphrase: string) =>
+    !!openVaultRef.current?.passphrase && isSamePassphrase(passphrase, openVaultRef.current.passphrase);
 
   // Re-encrypts the vault at the current PBKDF2 count. Opt-in, from Settings, because
   // versions before 1.3.0 can't open the result. The vault as it was is copied into
@@ -832,49 +1011,71 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const upgradeVaultSecurity = async () => {
     try {
       setError(null);
-      if (!plan || !plan.isEncrypted || !currentPassphrase || !currentKey) {
+      const iterations = openVaultRef.current?.key?.iterations;
+      if (!iterations) {
         throw new Error('Unlock an encrypted vault first');
       }
-      if (currentKey.iterations >= PBKDF2_ITERATIONS_CURRENT) return;
+      if (iterations >= PBKDF2_ITERATIONS_CURRENT) return;
 
       await archiveVault();
-
-      const updatedPlan = { ...plan };
-      updatedPlan.auditLogs = [...(updatedPlan.auditLogs || []), {
-        id: crypto.randomUUID(),
-        action: 'system_encrypt',
-        details: `Vault security upgraded to ${PBKDF2_ITERATIONS_CURRENT.toLocaleString('en-US')} key-derivation rounds`,
-        timestamp: new Date().toISOString(),
-      }];
-
-      const vaultKey = await createVaultKey(currentPassphrase, PBKDF2_ITERATIONS_CURRENT);
-      await saveEncryptedPlan(await encryptPlanWithKey(updatedPlan, vaultKey));
-      if (!(await flushPendingVaultWrite())) {
-        throw new Error('The upgraded vault could not be saved');
-      }
-
-      rememberKey(vaultKey);
-      setPlan(updatedPlan);
-      resetActivity();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to upgrade vault security');
       throw err;
     }
+
+    await queueSave(async (vault) => {
+      if (!vault.passphrase) {
+        throw new Error('Unlock an encrypted vault first');
+      }
+      await replaceKey(
+        vault,
+        vault.passphrase,
+        PBKDF2_ITERATIONS_CURRENT,
+        'system_encrypt',
+        `Vault security upgraded to ${PBKDF2_ITERATIONS_CURRENT.toLocaleString('en-US')} key-derivation rounds`
+      );
+    }, 'Failed to upgrade vault security');
   };
 
-  const resetPlan = async () => {
-    try {
-      await clearAllData();
-      currentPassphrase = null;
-      rememberKey(null);
+  const resetPlan = () =>
+    queueSave(async (vault) => {
+      await clearAllData(vault.version);
+      // Nothing to hold on to if the session locked in the meantime.
+      vault.unsaved = false;
+      openVaultRef.current = null;
+      setHasUnsavedChanges(false);
+      setStaleWrite(null);
+      setVaultIterations(null);
       setPlan(null);
       setIsLocked(true);
       setIsFirstRun(true);
       setIsEncrypted(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to reset plan');
-      throw err;
-    }
+    }, 'Failed to reset plan');
+
+  // One queued task, so saves in progress are settled first.
+  const prepareToClose = (confirmLoss: (reason: string) => Promise<boolean>) => {
+    const refusedBefore = refusedChangesRef.current;
+    return queueVaultTask(async () => {
+      // A change was refused while closing waited for it. Stay open so the user sees that.
+      if (refusedChangesRef.current !== refusedBefore) return false;
+
+      const vault = openVaultRef.current;
+      const held = heldVaultRef.current;
+      try {
+        if (vault?.unsaved) {
+          await writeOpenVault(vault, vault.plan);
+          showVault(vault);
+        } else if (held) {
+          await writeHeldVault(held);
+          heldVaultRef.current = null;
+          setHasUnsavedChanges(false);
+        }
+        return true;
+      } catch (err) {
+        console.error('Failed to save before closing:', err);
+        return confirmLoss(err instanceof Error ? err.message : String(err));
+      }
+    });
   };
 
   const clearError = () => setError(null);
@@ -887,25 +1088,33 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         vaultDirConfigured,
         isFirstRun,
         isEncrypted,
+        vaultReadProblem,
         refreshFirstRunStatus: checkFirstRun,
         chooseVaultDir,
         unlock,
         lock,
         savePlan,
+        hasUnsavedChanges,
+        retrySave,
+        discardHeldChanges,
         createNewPlan,
         createDemoPlan,
         addEncryption,
         changePassphrase,
+        isCurrentPassphrase,
         vaultIterations,
         upgradeVaultSecurity,
         resetPlan,
         error,
         clearError,
         timeUntilAutoLock,
-        staleWriteBlocked,
+        staleWrite,
+        lockReason,
         cancelStaleWrite,
         reloadVaultAfterStaleWrite,
         vaultRefreshedAt,
+        resolveVaultConflict,
+        prepareToClose,
         pdfReminderDismissed,
         dismissPdfReminder,
       }}

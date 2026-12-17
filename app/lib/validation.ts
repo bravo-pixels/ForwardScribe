@@ -13,8 +13,10 @@ export const validatePlanSchema = (data: any): { valid: boolean; errors: string[
     }
   }
 
-  if (!('willTestaments' in data) && !('estatePlanning' in data)) {
-    errors.push('Missing required field: willTestaments or estatePlanning');
+  if (!('willTestaments' in data)) {
+    errors.push('estatePlanning' in data
+      ? "The will and estate details are in an old format that ForwardScribe can't read. Nothing was restored."
+      : 'Missing required field: willTestaments');
   }
 
   if (data.contacts && !Array.isArray(data.contacts)) {
@@ -47,10 +49,6 @@ export const validatePlanSchema = (data: any): { valid: boolean; errors: string[
 
   if (data.willTestaments && typeof data.willTestaments !== 'object') {
     errors.push('Invalid willTestaments: must be an object');
-  }
-
-  if (data.estatePlanning && typeof data.estatePlanning !== 'object') {
-    errors.push('Invalid estatePlanning: must be an object');
   }
 
   return { valid: errors.length === 0, errors };

@@ -4,21 +4,18 @@ import { SessionProvider, useSession, rebaseEdit } from '~/lib/session-context';
 import type { Plan } from '~/types';
 
 const mockSavePlainPlan = vi.fn();
-const mockIsVaultUnchangedOnDisk = vi.fn();
 
-vi.mock('~/lib/vault-storage', () => ({
+vi.mock('~/lib/vault-storage', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('~/lib/vault-storage')>()),
   getVaultDir: async () => '/fake/vault',
   setVaultDir: vi.fn(),
   hasExistingPlan: async () => ({ exists: false, isEncrypted: false }),
   savePlainPlan: (...args: unknown[]) => mockSavePlainPlan(...args),
-  loadPlainPlan: async () => null,
-  loadEncryptedPlan: vi.fn(),
   saveEncryptedPlan: vi.fn(),
   clearAllData: vi.fn(),
   archiveVault: vi.fn(),
-  isVaultUnchangedOnDisk: (...args: unknown[]) => mockIsVaultUnchangedOnDisk(...args),
-  flushPendingVaultWrite: async () => true,
-  VaultStaleError: class VaultStaleError extends Error {},
+  createPlainVault: (...args: unknown[]) => mockSavePlainPlan(...args),
+  createEncryptedVault: vi.fn(),
 }));
 
 // Two section cards on one page, each saving its own field the way the app's screens
@@ -29,6 +26,7 @@ function Harness() {
     plan && savePlan({ ...plan, securityRecovery: { ...plan.securityRecovery, [field]: value } }, 'user_update', `Saved ${field}`);
   return (
     <div>
+      <div data-testid="title">{plan?.title ?? ''}</div>
       <div data-testid="codes">{plan?.securityRecovery.backupCodes ?? ''}</div>
       <div data-testid="notes">{plan?.securityRecovery.recoveryNotes ?? ''}</div>
       <button onClick={() => createNewPlan('Test')}>create</button>
@@ -44,9 +42,8 @@ const lastSaved = (): Plan => mockSavePlainPlan.mock.calls.at(-1)![0];
 describe('quick consecutive saves', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
-    mockSavePlainPlan.mockResolvedValue(undefined);
-    // A disk check that takes a moment, as the real one does over Tauri's IPC.
-    mockIsVaultUnchangedOnDisk.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(true), 30)));
+    // A write that takes a moment, as the real one does over Tauri's IPC.
+    mockSavePlainPlan.mockImplementation(() => new Promise<void>((resolve) => setTimeout(resolve, 30)));
     render(
       <SessionProvider>
         <Harness />
@@ -54,7 +51,7 @@ describe('quick consecutive saves', () => {
     );
     await waitFor(() => expect(screen.getByText('create')).toBeInTheDocument());
     fireEvent.click(screen.getByText('create'));
-    await waitFor(() => expect(mockSavePlainPlan).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByTestId('title').textContent).toBe('Test'));
   });
 
   it('keeps both edits when two fields of one section are saved back to back', async () => {
@@ -65,7 +62,7 @@ describe('quick consecutive saves', () => {
     expect(lastSaved().securityRecovery.backupCodes).toBe('CODES');
     expect(lastSaved().securityRecovery.recoveryNotes).toBe('NOTES');
     await waitFor(() => expect(screen.getByTestId('codes').textContent).toBe('CODES'));
-    expect(screen.getByTestId('notes').textContent).toBe('NOTES');
+    await waitFor(() => expect(screen.getByTestId('notes').textContent).toBe('NOTES'));
   });
 
   it('keeps the audit entry of each save', async () => {

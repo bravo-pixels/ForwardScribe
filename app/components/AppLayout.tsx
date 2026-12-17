@@ -4,11 +4,15 @@ import { Fragment, useEffect, useState } from 'react';
 import { Modal } from './Modal';
 import { Button } from './Button';
 import { Input } from './Input';
+import { PassphraseStrengthMeter } from './PassphraseStrengthMeter';
 import { StaleWriteModal } from './StaleWriteModal';
+import { UnsavedChangesBanner } from './UnsavedChangesBanner';
 import { VaultSyncWatcher } from './VaultSyncWatcher';
 import { ThemeToggle } from './ThemeToggle';
-import { calculatePassphraseStrength } from '~/lib/crypto';
+import { findPassphraseProblem, MIN_PASSPHRASE_LENGTH } from '~/lib/passphrase';
 import { useLanguage } from '~/lib/language-context';
+import { useToast } from '~/lib/toast-context';
+import { VaultStaleError } from '~/lib/vault-storage';
 import { Lock, AlertTriangle, Info, LayoutDashboard, Users, Key, CreditCard, FileText, Home as HomeIcon, Shield, KeyRound, Scale, DollarSign, AlertCircle, StickyNote, Package, BookOpen, Settings, Menu, X, Activity } from 'lucide-react';
 
 interface AppLayoutProps {
@@ -20,6 +24,7 @@ export function AppLayout({ children }: AppLayoutProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const { t } = useLanguage();
+  const { showToast } = useToast();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [showEncryptionModal, setShowEncryptionModal] = useState(false);
   const [showResetModal, setShowResetModal] = useState(false);
@@ -67,8 +72,9 @@ export function AppLayout({ children }: AppLayoutProps) {
       return;
     }
 
-    if (passphrase.length < 8) {
-      setError('Passphrase must be at least 8 characters');
+    const problem = findPassphraseProblem(passphrase);
+    if (problem) {
+      setError(t(`passphrase.${problem}`, { min: MIN_PASSPHRASE_LENGTH }));
       return;
     }
 
@@ -87,15 +93,17 @@ export function AppLayout({ children }: AppLayoutProps) {
     }
   };
 
-  const strength = passphrase ? calculatePassphraseStrength(passphrase) : null;
-
   const handleResetPlan = async () => {
     try {
       await resetPlan();
       setShowResetModal(false);
       navigate('/');
     } catch (err) {
-      console.error('Failed to reset plan:', err);
+      setShowResetModal(false);
+      // The stale-write modal explains this one.
+      if (!(err instanceof VaultStaleError)) {
+        showToast(`${t('settings.deleteFailure')} ${err instanceof Error ? err.message : ''}`.trim(), 'error');
+      }
     }
   };
 
@@ -138,6 +146,7 @@ export function AppLayout({ children }: AppLayoutProps) {
             </div>
           </div>
         </div>
+        <UnsavedChangesBanner />
       </header>
 
       {!isEncrypted && plan?.preferences.showEncryptionWarning && (
@@ -313,34 +322,7 @@ export function AppLayout({ children }: AppLayoutProps) {
               placeholder={t('settings.passphraseHint')}
               revealable
             />
-            {strength && (
-              <div className="mt-2">
-                <div className="flex items-center gap-2 mb-1">
-                  <div className="flex-1 h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
-                    <div
-                      className={`h-full transition-all ${
-                        strength.score <= 3
-                          ? 'bg-red-500'
-                          : strength.score <= 5
-                          ? 'bg-yellow-500'
-                          : 'bg-green-500'
-                      }`}
-                      style={{ width: `${(strength.score / 7) * 100}%` }}
-                    />
-                  </div>
-                  <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                    {strength.label}
-                  </span>
-                </div>
-                {strength.feedback.length > 0 && (
-                  <ul className="text-xs text-gray-600 dark:text-gray-400 space-y-1 mt-2">
-                    {strength.feedback.map((fb, i) => (
-                      <li key={i}>• {fb}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
+            <PassphraseStrengthMeter passphrase={passphrase} />
           </div>
 
           <Input

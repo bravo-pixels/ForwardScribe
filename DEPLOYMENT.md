@@ -15,9 +15,11 @@ ForwardScribe is a native macOS desktop app (Tauri 2), not a hosted web service.
 ## Building a release DMG
 
 ```bash
-npm install
+npm ci
 scripts/release-macos.sh
 ```
+
+`npm ci` installs exactly the versions in `package-lock.json`, which `npm install` may change. Commit everything first: the script refuses to build with uncommitted changes, so that every release matches a commit.
 
 This produces:
 
@@ -66,8 +68,13 @@ The script can't test the installed app, and the e2e suite runs in a browser wit
    - On a Mac or macOS user account with no real vault, or with the app's machine-local `settings.json` temporarily renamed so the app starts fresh, create a throwaway vault in an unsynced folder, add a file named like `vault.sync-conflict-test.enc`, reopen the app, and confirm the conflict screen appears. **Never do this in a real vault folder:** the app refuses to save while a conflict file exists, and sync would copy the file to other devices. Don't use Settings → Vault Location to set this up on a real install either: it's meant for moving a real vault, and an unlocked vault could end up saved in the throwaway folder.
    - **Export a PDF through the Save As dialog and open it.** This is the catastrophic-failure fallback, so a release that breaks it doesn't ship.
    - Export an encrypted backup and the audit log CSV through their Save As dialogs.
+   - In a throwaway vault, rename the binder in Settings, click Save and straight away click the red close button. The app must quit, and the new name must be there after reopening. Do the same with Cmd+Q and Cmd+W.
+   - Move and resize the window, quit and reopen. It should come back in the same place and size, also after quitting from the Dock.
+   - In that throwaway vault, make the vault folder read-only (`chmod a-w`), edit something, and press Cmd+Q. The app must say the changes couldn't be saved, and Cancel must keep it open. Make the folder writable again (`chmod u+w`) and press Cmd+Q: it must quit, with the edit saved.
+   - Export a PDF of a binder with a name such as "Łukasz Żółć" in it, and check the name in the PDF. The e2e tests can't show that the font loads in the real app.
    - Delete a test entry: a native dialog must ask first, Cancel must keep the entry, and Ok must remove it. Browser-based tests can't check this, because the real app's webview handles dialogs differently.
    - In that same throwaway vault, restore a backup, and confirm the "Restore complete" dialog appears and a copy of the old vault is in `rejected/`.
+   - Still in that throwaway vault, unlocked, copy `vault.enc` to `vault.sync-conflict-test.enc`, edit something in the app, click away from the app and back, and choose that file. The binder should go back to how it was before the edit, without locking. Then use Delete All Data, and confirm the welcome screen appears and `rejected/` has another copy.
 
 ## Versioning
 

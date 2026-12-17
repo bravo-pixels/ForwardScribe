@@ -61,4 +61,13 @@ describe('JSON Data Validation', () => {
     const result2 = validatePlanSchema("Some random string data");
     expect(result2.valid).toBe(false);
   });
+
+  it('15: names the old will layout it cannot read, instead of accepting it and losing the details', () => {
+    const result = validatePlanSchema({
+      id: '123', title: 'Old', createdAt: 'date', updatedAt: 'date', contacts: [], notificationPlan: { orderedContactIds: [] },
+      access: {}, accounts: {}, documents: [], emergency: {}, estatePlanning: { executor: 'Ana' },
+    });
+    expect(result.valid).toBe(false);
+    expect(result.errors).toEqual([expect.stringContaining('old format')]);
+  });
 });

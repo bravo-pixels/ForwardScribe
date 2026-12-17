@@ -8,7 +8,7 @@ import {
   PBKDF2_ITERATIONS_LEGACY,
 } from '~/lib/crypto';
 import {
-  loadEncryptedPlan,
+  loadVault,
   packEncrypted,
   unpackEncrypted,
   UnsupportedVaultFormatError,
@@ -63,6 +63,6 @@ describe('vault.enc format', () => {
     expect(() => unpackEncrypted(future)).toThrow(UnsupportedVaultFormatError);
 
     vi.mocked(invoke).mockImplementation(async (cmd) => (cmd === 'read_vault' ? future.buffer : null));
-    await expect(loadEncryptedPlan()).rejects.toThrow('saved by a newer version of ForwardScribe');
+    await expect(loadVault()).rejects.toThrow('saved by a newer version of ForwardScribe');
   });
 });

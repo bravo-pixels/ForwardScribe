@@ -40,7 +40,7 @@ ForwardScribe never updates itself. **Settings → About → Check for Updates**
 ## Privacy and security
 
 - **Encrypted at rest:** AES-256-GCM, with the key derived from your passphrase using PBKDF2-SHA256 at 600,000 rounds.
-- **No network, no accounts, no telemetry:** nothing leaves your Mac except through the sync folder you chose, and that only ever holds the encrypted file.
+- **No network, no accounts, no telemetry:** nothing leaves your Mac except through the sync folder you chose, and that only ever holds the encrypted file (or an unencrypted one, if you chose to skip encryption).
 - **Auto-lock:** the binder locks itself after 10 minutes of inactivity, or a timeout you choose in Settings.
 - **Your passphrase can't be recovered.** Write it down and keep it somewhere safe, apart from your Mac.
 - **PDF exports aren't encrypted,** so store printed or saved PDFs like the paper documents they replace.

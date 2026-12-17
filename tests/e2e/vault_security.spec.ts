@@ -28,8 +28,6 @@ test.describe('Vault security upgrade', () => {
       const state = {
         vaultDir: '/fake/vault',
         vaultBytesBase64: vault,
-        vaultWritten: true,
-        vaultMtime: 1,
         providerName: null,
         providerTipShown: true,
         savedFiles: [],

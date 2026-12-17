@@ -8,7 +8,8 @@ import { Modal } from '~/components/Modal';
 import { useSession } from '~/lib/session-context';
 import { useToast } from '~/lib/toast-context';
 import { useLanguage } from '~/lib/language-context';
-import { calculatePassphraseStrength, PBKDF2_ITERATIONS_CURRENT } from '~/lib/crypto';
+import { PBKDF2_ITERATIONS_CURRENT } from '~/lib/crypto';
+import { findPassphraseProblem, MIN_PASSPHRASE_LENGTH } from '~/lib/passphrase';
 import { confirmAction } from '~/lib/confirm-action';
 import { CheckCircle2, AlertTriangle, Github, FolderOpen, ShieldCheck, Download } from 'lucide-react';
 import { APP_VERSION, RELEASES_ADDRESS, SOURCE_ADDRESS, openReleasesPage } from '~/lib/releases';
@@ -22,8 +23,10 @@ import {
   getProviderName,
   setProviderName,
   createProviderSubdir,
+  VaultStaleError,
   type DetectedProvider,
 } from '~/lib/vault-storage';
+import { PassphraseStrengthMeter } from '~/components/PassphraseStrengthMeter';
 import { ProviderSelectionScreen } from '~/components/ProviderSelectionScreen';
 
 export default function Settings() {
@@ -115,10 +118,8 @@ export default function Settings() {
     });
   };
 
-  if (!plan) return null;
-
-  const strength = passphrase ? calculatePassphraseStrength(passphrase) : null;
-  const newPassphraseStrength = newPassphrase ? calculatePassphraseStrength(newPassphrase) : null;
+  // Not null: AppLayout is what goes to the unlock screen when the app locks by itself.
+  if (!plan) return <AppLayout>{null}</AppLayout>;
 
   const handleUpdateBinderTitle = async () => {
     const trimmed = binderTitle.trim();
@@ -132,8 +133,9 @@ export default function Settings() {
       return;
     }
 
-    if (passphrase.length < 8) {
-      addEncryptionAction.setError(t('settings.passphraseMinLength'));
+    const problem = findPassphraseProblem(passphrase);
+    if (problem) {
+      addEncryptionAction.setError(t(`passphrase.${problem}`, { min: MIN_PASSPHRASE_LENGTH }));
       return;
     }
 
@@ -160,8 +162,9 @@ export default function Settings() {
       return;
     }
 
-    if (newPassphrase.length < 8) {
-      changePassphraseAction.setError(t('settings.passphraseMinLength'));
+    const problem = findPassphraseProblem(newPassphrase);
+    if (problem) {
+      changePassphraseAction.setError(t(`passphrase.${problem}`, { min: MIN_PASSPHRASE_LENGTH }));
       return;
     }
 
@@ -220,7 +223,11 @@ export default function Settings() {
       setShowDeleteModal(false);
       navigate('/');
     } catch (err) {
-      showToast(t('settings.deleteFailure'), 'error');
+      setShowDeleteModal(false);
+      // The stale-write modal explains this one.
+      if (!(err instanceof VaultStaleError)) {
+        showToast(`${t('settings.deleteFailure')} ${err instanceof Error ? err.message : ''}`.trim(), 'error');
+      }
     }
   };
 
@@ -556,33 +563,7 @@ export default function Settings() {
             revealable
           />
 
-          {strength && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-gray-600 dark:text-gray-400">{t('settings.passphraseStrength')}</span>
-                <span className={`font-medium ${
-                  strength.score >= 4 ? 'text-green-600 dark:text-green-400' :
-                  strength.score >= 3 ? 'text-yellow-600 dark:text-yellow-400' :
-                  'text-red-600 dark:text-red-400'
-                }`}>
-                  {strength.score >= 4 ? t('settings.strengthVeryStrong') :
-                   strength.score >= 3 ? t('settings.strengthStrong') :
-                   strength.score >= 2 ? t('settings.strengthMedium') :
-                   t('settings.strengthWeak')}
-                </span>
-              </div>
-              <div className="h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
-                <div
-                  className={`h-full transition-all ${
-                    strength.score >= 4 ? 'bg-green-600' :
-                    strength.score >= 3 ? 'bg-yellow-600' :
-                    'bg-red-600'
-                  }`}
-                  style={{ width: `${(strength.score / 5) * 100}%` }}
-                />
-              </div>
-            </div>
-          )}
+          <PassphraseStrengthMeter passphrase={passphrase} />
 
           <Input
             label={t('settings.confirmPassphrase')}
@@ -649,33 +630,7 @@ export default function Settings() {
             revealable
           />
 
-          {newPassphraseStrength && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-gray-600 dark:text-gray-400">{t('settings.passphraseStrength')}</span>
-                <span className={`font-medium ${
-                  newPassphraseStrength.score >= 4 ? 'text-green-600 dark:text-green-400' :
-                  newPassphraseStrength.score >= 3 ? 'text-yellow-600 dark:text-yellow-400' :
-                  'text-red-600 dark:text-red-400'
-                }`}>
-                  {newPassphraseStrength.score >= 4 ? t('settings.strengthVeryStrong') :
-                   newPassphraseStrength.score >= 3 ? t('settings.strengthStrong') :
-                   newPassphraseStrength.score >= 2 ? t('settings.strengthMedium') :
-                   t('settings.strengthWeak')}
-                </span>
-              </div>
-              <div className="h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
-                <div
-                  className={`h-full transition-all ${
-                    newPassphraseStrength.score >= 4 ? 'bg-green-600' :
-                    newPassphraseStrength.score >= 3 ? 'bg-yellow-600' :
-                    'bg-red-600'
-                  }`}
-                  style={{ width: `${(newPassphraseStrength.score / 5) * 100}%` }}
-                />
-              </div>
-            </div>
-          )}
+          <PassphraseStrengthMeter passphrase={newPassphrase} />
 
           <Input
             label={t('settings.confirmNewPassphrase')}
@@ -714,7 +669,7 @@ export default function Settings() {
             <div className="flex gap-3">
               <AlertTriangle className="w-6 h-6 text-red-600 dark:text-red-400 flex-shrink-0" />
               <div>
-                <p className="font-semibold text-red-900 dark:text-red-100">{t('common.warning')}</p>
+                <p className="font-semibold text-red-900 dark:text-red-100">{t('settings.resetPlanWarning')}</p>
                 <p className="text-sm text-red-800 dark:text-red-200 mt-1">
                   {t('settings.deletePlanConfirm')}
                 </p>

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildPDF, countHighSensitivity, EXPORT_SECTIONS, type ExportSection, type HighSensitivityInclusions } from '~/lib/pdf-generator';
+import { countHighSensitivity, EXPORT_SECTIONS, type ExportSection, type HighSensitivityInclusions } from '~/lib/pdf-generator';
 import type {
   Plan, SensitivityLevel, Contact, PrimaryEmail, Device, NetworkInfrastructure, IoTDevice, AccessInfo,
   Subscription, CloudService, SocialMediaAccount, Domain, HostingAccount, AccountsInfo, Document,
@@ -9,7 +9,7 @@ import type {
   TaxDocument, FinancialInfo, Note, HomeItem, Safe, Cabinet, SecuritySystem, Key, PhysicalSecurityInfo,
   SecurityQuestion, SecurityRecoveryInfo,
 } from '~/types';
-import { pdfText } from './pdf-test-utils';
+import { buildPDF, pdfText } from './pdf-test-utils';
 
 // Schema-completeness harness for the catastrophic-failure-fallback PDF.
 //

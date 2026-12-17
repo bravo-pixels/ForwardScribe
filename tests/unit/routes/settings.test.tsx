@@ -62,13 +62,15 @@ let currentPlan: Plan;
 let currentIsEncrypted = false;
 let currentVaultIterations: number | null = null;
 const mockUpgradeVaultSecurity = vi.fn();
+const mockAddEncryption = vi.fn();
+const mockChangePassphrase = vi.fn();
 
 vi.mock('~/lib/session-context', () => ({
   useSession: () => ({
     plan: currentPlan,
     isEncrypted: currentIsEncrypted,
-    addEncryption: vi.fn(),
-    changePassphrase: vi.fn(),
+    addEncryption: mockAddEncryption,
+    changePassphrase: mockChangePassphrase,
     vaultIterations: currentVaultIterations,
     upgradeVaultSecurity: mockUpgradeVaultSecurity,
     resetPlan: vi.fn(),
@@ -343,5 +345,59 @@ describe('Settings vault security upgrade', () => {
     renderSettings();
     expect(screen.queryByText('settings.upgradeSecurityButton')).not.toBeInTheDocument();
     expect(screen.queryByText('settings.upgradeSecurityDone')).not.toBeInTheDocument();
+  });
+});
+
+describe('13: Settings checks new passphrases only', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    currentPlan = makePlan();
+    mockGetVaultDir.mockResolvedValue('/fake/vault');
+    mockGetProviderName.mockResolvedValue(null);
+  });
+
+  afterEach(() => {
+    currentIsEncrypted = false;
+  });
+
+  const fillPassphrases = (...values: string[]) => {
+    const inputs = document.querySelectorAll('input[type="password"]');
+    values.forEach((value, i) => fireEvent.change(inputs[i], { target: { value } }));
+  };
+
+  it('refuses a short or common passphrase when adding encryption', async () => {
+    render(<MemoryRouter><Settings /></MemoryRouter>);
+    fireEvent.click(screen.getByText('settings.enableEncryption'));
+    const submit = screen.getAllByText('settings.enableEncryption').at(-1)!;
+
+    fillPassphrases('kestrel-fig', 'kestrel-fig');
+    fireEvent.click(submit);
+    // Once as the meter's hint, once as the error.
+    expect(await screen.findAllByText('passphrase.tooShort')).toHaveLength(2);
+
+    fillPassphrases('Password1234!', 'Password1234!');
+    fireEvent.click(submit);
+    expect(await screen.findAllByText('passphrase.tooCommon')).toHaveLength(2);
+    expect(mockAddEncryption).not.toHaveBeenCalled();
+
+    fillPassphrases('maple harbor lantern', 'maple harbor lantern');
+    fireEvent.click(submit);
+    await waitFor(() => expect(mockAddEncryption).toHaveBeenCalledWith('maple harbor lantern'));
+  });
+
+  it('refuses a weak new passphrase, but accepts an old short one as the current one', async () => {
+    currentIsEncrypted = true;
+    render(<MemoryRouter><Settings /></MemoryRouter>);
+    fireEvent.click(screen.getByText('settings.changePassphrase'));
+    const submit = screen.getByText('settings.changePassphraseButton');
+
+    fillPassphrases('password', 'Password1234!', 'Password1234!');
+    fireEvent.click(submit);
+    expect(await screen.findAllByText('passphrase.tooCommon')).toHaveLength(2);
+    expect(mockChangePassphrase).not.toHaveBeenCalled();
+
+    fillPassphrases('password', 'maple harbor lantern', 'maple harbor lantern');
+    fireEvent.click(submit);
+    await waitFor(() => expect(mockChangePassphrase).toHaveBeenCalledWith('password', 'maple harbor lantern'));
   });
 });

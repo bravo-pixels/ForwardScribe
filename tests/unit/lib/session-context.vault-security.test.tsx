@@ -3,8 +3,9 @@ import { readFileSync } from 'node:fs';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { invoke } from '@tauri-apps/api/core';
 import { SessionProvider, useSession } from '~/lib/session-context';
+import { checkExpectedVault } from '../../vault-hash';
 import { decryptPlanRaw, encryptPlanRaw, PBKDF2_ITERATIONS_CURRENT } from '~/lib/crypto';
-import { flushPendingVaultWrite, packEncrypted, unpackEncrypted } from '~/lib/vault-storage';
+import { waitForVaultQueue, packEncrypted, unpackEncrypted } from '~/lib/vault-storage';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 
@@ -15,7 +16,6 @@ const PASSPHRASE = 'fixture passphrase 1.2.1';
 let disk: Uint8Array;
 let archived: Uint8Array[];
 let writes: Uint8Array[];
-let mtime: number;
 
 function Harness() {
   const { plan, isEncrypted, unlock, savePlan, vaultIterations, upgradeVaultSecurity, reloadVaultAfterStaleWrite } = useSession();
@@ -48,7 +48,7 @@ async function unlocked() {
 async function edit() {
   fireEvent.click(screen.getByText('edit'));
   await waitFor(() => expect(screen.getByTestId('title').textContent).toBe('Edited'));
-  expect(await flushPendingVaultWrite()).toBe(true);
+  await waitForVaultQueue();
 }
 
 describe('opt-in vault security upgrade', () => {
@@ -56,24 +56,21 @@ describe('opt-in vault security upgrade', () => {
     disk = FORMAT_1_VAULT.slice();
     archived = [];
     writes = [];
-    mtime = 1;
     vi.mocked(invoke).mockReset();
-    vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    vi.mocked(invoke).mockImplementation(async (cmd, args, options) => {
       switch (cmd) {
         case 'get_vault_dir':
           return '/fake/vault';
         case 'read_vault':
           return disk.slice().buffer;
         case 'write_vault':
+          checkExpectedVault(disk, options);
           disk = new Uint8Array(args as Uint8Array);
           writes.push(disk);
-          mtime += 1;
           return null;
         case 'archive_vault':
           archived.push(disk.slice());
           return null;
-        case 'vault_mtime':
-          return mtime;
         default:
           return null;
       }
@@ -97,7 +94,7 @@ describe('opt-in vault security upgrade', () => {
     const first = unpackEncrypted(disk);
     fireEvent.click(screen.getByText('edit'));
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(await flushPendingVaultWrite()).toBe(true);
+    await waitForVaultQueue();
     const second = unpackEncrypted(disk);
 
     expect(writes.length).toBeGreaterThanOrEqual(2);
@@ -129,14 +126,14 @@ describe('opt-in vault security upgrade', () => {
     await unlocked();
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const base = vi.mocked(invoke).getMockImplementation()!;
-    vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    vi.mocked(invoke).mockImplementation(async (cmd, args, options) => {
       if (cmd === 'archive_vault') throw 'disk full';
-      return base(cmd, args);
+      return base(cmd, args, options);
     });
 
     fireEvent.click(screen.getByText('upgrade'));
     await new Promise((resolve) => setTimeout(resolve, 700));
-    expect(await flushPendingVaultWrite()).toBe(true);
+    await waitForVaultQueue();
 
     expect(iterations()).toBe('100000');
     expect(writes.every((bytes) => bytes[0] === 1)).toBe(true);
@@ -145,12 +142,11 @@ describe('opt-in vault security upgrade', () => {
 
   it('keeps 600,000 rounds when another device upgraded the vault, instead of saving it back down', async () => {
     await unlocked();
-    expect(await flushPendingVaultWrite()).toBe(true);
+    await waitForVaultQueue();
 
     // The other Mac upgrades, and the sync provider delivers its file.
     const theirs = await decryptPlanRaw(unpackEncrypted(disk), PASSPHRASE);
     disk = packEncrypted(await encryptPlanRaw(theirs, PASSPHRASE, PBKDF2_ITERATIONS_CURRENT));
-    mtime += 1;
     fireEvent.click(screen.getByText('reload'));
     await waitFor(() => expect(iterations()).toBe('600000'));
 

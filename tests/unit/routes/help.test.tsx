@@ -72,6 +72,25 @@ describe('Help page modules', () => {
     expect(screen.queryByText(/Tertiary/)).not.toBeInTheDocument();
   });
 
+  it('says what the PDF leaves out: attached files, and whole high-sensitivity entries', () => {
+    render(
+      <LanguageProvider>
+        <Help />
+      </LanguageProvider>
+    );
+
+    fireEvent.click(screen.getByText('Documents Module'));
+    expect(screen.getByText(/never in the PDF export, which lists only their names/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Export Module'));
+    expect(screen.getByText(/Attached files are never in the PDF\./)).toBeInTheDocument();
+    expect(screen.getByText(/This applies to the whole entry/)).toBeInTheDocument();
+    expect(screen.getByText(/The PDF has no password and isn't encrypted/)).toBeInTheDocument();
+    expect(screen.getByText(/Don't save it in a synced or shared folder/)).toBeInTheDocument();
+    expect(screen.getByText(/Includes every entry, the attached files themselves/)).toBeInTheDocument();
+    expect(screen.queryByText(/with all your information/)).not.toBeInTheDocument();
+  });
+
   it('explains the rejected folder, including passphrases and safe cleanup', () => {
     render(
       <LanguageProvider>

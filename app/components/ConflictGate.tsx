@@ -71,13 +71,35 @@ export function ConflictGate({ children }: { children: ReactNode }) {
     };
   }, [check]);
 
+  const hasConflict = conflicts !== null && conflicts.length > 0;
+
+  // The app stays mounted behind the screen while unlocked (see below), so Escape would
+  // close a form there that the user can't see.
+  useEffect(() => {
+    if (!hasConflict) return;
+    const blockEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') e.stopPropagation();
+    };
+    window.addEventListener('keydown', blockEscape, { capture: true });
+    return () => window.removeEventListener('keydown', blockEscape, { capture: true });
+  }, [hasConflict]);
+
   // Still checking on first mount — render nothing rather than flash the app
   // before we know whether it's safe to show it.
   if (conflicts === null) return null;
 
-  if (conflicts.length > 0) {
-    return <ConflictResolutionScreen conflicts={conflicts} onResolved={handleResolved} />;
-  }
-
-  return <>{children}</>;
+  // An unlocked app is hidden rather than removed, so a half-filled form is still there once
+  // the conflict is settled. The screen scrolls by itself because an open form stops the page.
+  return (
+    <>
+      {hasConflict && (
+        <div className="fixed inset-0 z-50 overflow-y-auto">
+          <ConflictResolutionScreen conflicts={conflicts} onResolved={handleResolved} />
+        </div>
+      )}
+      {(!hasConflict || !isLocked) && (
+        <div className={hasConflict ? 'hidden' : 'contents'}>{children}</div>
+      )}
+    </>
+  );
 }

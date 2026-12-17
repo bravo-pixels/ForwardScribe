@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Button } from './Button';
 import { X } from 'lucide-react';
 
@@ -9,6 +9,9 @@ interface ModalProps {
   children: ReactNode;
   footer?: ReactNode;
 }
+
+// Every open modal, in the order they were opened.
+const openModals: (() => void)[] = [];
 
 export function Modal({ isOpen, onClose, title, children, footer }: ModalProps) {
   useEffect(() => {
@@ -22,17 +25,26 @@ export function Modal({ isOpen, onClose, title, children, footer }: ModalProps) 
     };
   }, [isOpen]);
 
+  // Kept in a ref so the listener below stays in place for as long as the modal is open. Most
+  // callers pass a new onClose on every render, and the session's activity listener causes a
+  // render during the same key press, which used to remove this listener before it ran.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
+    if (!isOpen) return;
+    const close = () => onCloseRef.current();
     const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
+      // Only the modal opened last, so a warning over a form doesn't take the form with it.
+      if (e.key === 'Escape' && openModals.at(-1) === close) close();
     };
-    if (isOpen) {
-      window.addEventListener('keydown', handleEscape);
-    }
-    return () => window.removeEventListener('keydown', handleEscape);
-  }, [isOpen, onClose]);
+    openModals.push(close);
+    window.addEventListener('keydown', handleEscape);
+    return () => {
+      openModals.splice(openModals.indexOf(close), 1);
+      window.removeEventListener('keydown', handleEscape);
+    };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
