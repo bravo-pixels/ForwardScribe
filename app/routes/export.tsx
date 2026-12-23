@@ -11,6 +11,7 @@ import { useLanguage } from '~/lib/language-context';
 import { encryptPlan, decryptPlan, PBKDF2_ITERATIONS_LEGACY } from '~/lib/crypto';
 import { composePassphrase, findPassphraseProblem, tryPassphraseForms, MIN_PASSPHRASE_LENGTH } from '~/lib/passphrase';
 import { saveFileAs } from '~/lib/save-file';
+import { buildAttachmentsZip, formatBytes, selectAttachments } from '~/lib/attachments';
 import { localDateStamp } from '~/lib/local-date';
 import { DecryptFailureHelp } from '~/components/DecryptFailureHelp';
 import { confirmAction } from '~/lib/confirm-action';
@@ -37,6 +38,7 @@ export default function Export() {
   const [importFile, setImportFile] = useState<File | null>(null);
   const [inclusions, setInclusions] = useState<HighSensitivityInclusions>({});
   const [loading, setLoading] = useState(false);
+  const [exportingFiles, setExportingFiles] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const messageRef = useRef<HTMLDivElement>(null);
@@ -137,6 +139,36 @@ export default function Export() {
       setSuccess(t('export.success.pdfExported'));
     } catch (err) {
       setError(t('export.errors.pdfFailed'));
+    }
+  };
+
+  const attachments = plan ? selectAttachments(plan.documents, inclusions.documents === true) : null;
+  const hasAttachments = attachments !== null && attachments.fileCount + attachments.leftOutFiles > 0;
+  const fileCount = (count: number) =>
+    count === 1 ? t('export.attachments.fileOne') : t('export.attachments.fileOther', { count });
+
+  const handleExportAttachments = async () => {
+    if (!plan || !attachments) return;
+    setExportingFiles(true);
+    setError('');
+    setSuccess('');
+
+    try {
+      const zip = await buildAttachmentsZip(attachments);
+      const saved = await saveFileAs(`forwardscribe-attachments-${localDateStamp()}.zip`, zip);
+      if (!saved) return;
+
+      // Counts only: filenames stay out of the audit log. As with a backup, the ZIP is already written.
+      const files = (count: number) => `${count} attached ${count === 1 ? 'file' : 'files'}`;
+      const leftOut = attachments.leftOutFiles > 0 ? ` (${attachments.leftOutFiles} high-sensitivity left out)` : '';
+      await savePlan(plan, 'export_attachments', `Exported ${files(attachments.fileCount)}${leftOut}`).catch((err) => {
+        console.error('Failed to log the attached files export:', err);
+      });
+      setSuccess(t('export.success.attachmentsExported'));
+    } catch (err) {
+      setError(t('export.errors.attachmentsFailed'));
+    } finally {
+      setExportingFiles(false);
     }
   };
 
@@ -315,6 +347,9 @@ export default function Export() {
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold text-yellow-900 dark:text-yellow-100">{t('export.highSensitivity.title')}</p>
                     <p className="text-sm text-yellow-800 dark:text-yellow-200 mt-1">{t('export.highSensitivity.description')}</p>
+                    {attachments && hasAttachments && sectionsWithHighSensitivity.includes('documents') && (
+                      <p className="text-sm text-yellow-800 dark:text-yellow-200 mt-1">{t('export.highSensitivity.attachments')}</p>
+                    )}
                     <ul className="mt-3 space-y-2">
                       {sectionsWithHighSensitivity.map(section => {
                         const count = highSensitivityCounts[section];
@@ -358,6 +393,39 @@ export default function Export() {
             </Button>
           </div>
         </Card>
+
+        {attachments && hasAttachments && (
+          <Card title={t('export.attachments.title')}>
+            <div className="space-y-4">
+              <p className="text-sm text-gray-600 dark:text-gray-400">
+                {t('export.attachments.description')}
+              </p>
+
+              <div data-testid="attachments-summary" className="text-sm text-gray-800 dark:text-gray-200">
+                <p className="font-semibold">
+                  {t('export.attachments.summary', { files: fileCount(attachments.fileCount), size: formatBytes(attachments.totalBytes) })}
+                </p>
+                {attachments.leftOutFiles > 0 && (
+                  <p className="mt-1">{t('export.attachments.leftOut', { files: fileCount(attachments.leftOutFiles) })}</p>
+                )}
+              </div>
+
+              <WarningBanner type="warning">
+                <strong>{t('export.pdfWarning')}</strong> {t('export.attachments.warningText')}
+                <p className="mt-2 font-semibold">{t('export.pdfHandling')}</p>
+                <ul className="list-disc list-inside mt-1 space-y-1">
+                  <li>{t('export.attachments.handling1')}</li>
+                  <li>{t('export.attachments.handling2')}</li>
+                  <li>{t('export.attachments.handling3')}</li>
+                </ul>
+              </WarningBanner>
+
+              <Button onClick={handleExportAttachments} disabled={exportingFiles || attachments.fileCount === 0} className="w-full">
+                {exportingFiles ? t('export.attachments.exporting') : t('export.attachments.button')}
+              </Button>
+            </div>
+          </Card>
+        )}
 
         <Card title={t('export.encryptedBackup')}>
           <div className="space-y-4">

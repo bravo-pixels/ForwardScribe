@@ -86,7 +86,10 @@ describe('Help page modules', () => {
     expect(screen.getByText(/Attached files are never in the PDF\./)).toBeInTheDocument();
     expect(screen.getByText(/This applies to the whole entry/)).toBeInTheDocument();
     expect(screen.getByText(/The PDF has no password and isn't encrypted/)).toBeInTheDocument();
-    expect(screen.getByText(/Don't save it in a synced or shared folder/)).toBeInTheDocument();
+    // Once for the PDF, once for the ZIP of attached files.
+    expect(screen.getAllByText(/Don't save it in a synced or shared folder/)).toHaveLength(2);
+    expect(screen.getByText(/the ZIP has no password and isn't encrypted/)).toBeInTheDocument();
+    expect(screen.getByText(/saves every attached file in one ZIP file/)).toBeInTheDocument();
     expect(screen.getByText(/Includes every entry, the attached files themselves/)).toBeInTheDocument();
     expect(screen.queryByText(/with all your information/)).not.toBeInTheDocument();
   });

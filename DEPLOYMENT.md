@@ -67,6 +67,7 @@ The script can't test the installed app, and the e2e suite runs in a browser wit
    - Add an attachment and download it again.
    - On a Mac or macOS user account with no real vault, or with the app's machine-local `settings.json` temporarily renamed so the app starts fresh, create a throwaway vault in an unsynced folder, add a file named like `vault.sync-conflict-test.enc`, reopen the app, and confirm the conflict screen appears. **Never do this in a real vault folder:** the app refuses to save while a conflict file exists, and sync would copy the file to other devices. Don't use Settings → Vault Location to set this up on a real install either: it's meant for moving a real vault, and an unlocked vault could end up saved in the throwaway folder.
    - **Export a PDF through the Save As dialog and open it.** This is the catastrophic-failure fallback, so a release that breaks it doesn't ship.
+   - With a file attached to a document, use Export Attached Files, open the ZIP in Finder, and open the file in it.
    - Export an encrypted backup and the audit log CSV through their Save As dialogs.
    - In a throwaway vault, rename the binder in Settings, click Save and straight away click the red close button. The app must quit, and the new name must be there after reopening. Do the same with Cmd+Q and Cmd+W.
    - Move and resize the window, quit and reopen. It should come back in the same place and size, also after quitting from the Dock.

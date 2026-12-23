@@ -43,6 +43,7 @@ export default function AuditLogView() {
         return <Key className="w-5 h-5 text-blue-500" />;
       case 'export_pdf':
       case 'export_json':
+      case 'export_attachments':
         return <Upload className="w-5 h-5 text-green-500" />;
       case 'import_json':
         return <Database className="w-5 h-5 text-purple-500" />;

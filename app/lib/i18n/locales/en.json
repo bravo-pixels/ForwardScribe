@@ -675,7 +675,7 @@
     "documentAdded": "Document added successfully",
     "documentDeleted": "Document deleted successfully",
     "deleteDocument": "Delete this document entry?",
-    "excludedFromExport": "The PDF will leave out this whole entry, including its location, notes and the names of its attached files, unless you choose to include it on the Export page.",
+    "excludedFromExport": "The PDF will leave out this whole entry, including its location, notes and the names of its attached files, unless you choose to include it on the Export page. Export Attached Files leaves out its files in the same way.",
     "fields": {
       "documentTitle": "Document Title",
       "documentTitlePlaceholder": "e.g., Will, Birth Certificate, Property Deed",
@@ -693,7 +693,7 @@
       "sensitivityNormal": "Normal",
       "sensitivityHigh": "High Sensitivity",
       "attachments": "Attachments (optional)",
-      "attachmentHelp": "Up to {{max}} per file. Stored inside your vault. The files themselves are never in the PDF export, only their names, so note where the originals are kept.",
+      "attachmentHelp": "Up to {{max}} per file. Stored inside your vault. The files themselves are never in the PDF export, only their names, so note where the originals are kept. To save copies outside the app, use Export Attached Files on the Export page.",
       "removeAttachment": "Remove attachment",
       "attachmentTooLarge": "That file is larger than the {{max}} per-file limit.",
       "attachmentTotalTooLarge": "Adding this file would put your vault's total attachment size over the {{max}} limit.",
@@ -890,7 +890,7 @@
         "locationsTitle": "Document Locations",
         "locationsText": "For each document, specify exactly where it can be found: safe deposit box number and bank, home safe location, filing cabinet drawer, cloud storage path, or attorney's office.",
         "attachmentsTitle": "Attached Files and the PDF",
-        "attachmentsText": "You can attach files to a document, but they are never in the PDF export, which lists only their names. Always fill in where the original is kept, so it can be found without the app. Marking a document High Sensitivity leaves the whole entry out of the PDF, not just its files, unless you include it on the Export page."
+        "attachmentsText": "You can attach files to a document, but they are never in the PDF export, which lists only their names. To save the files themselves, use Export Attached Files on the Export page. Always fill in where the original is kept, so it can be found without the app. Marking a document High Sensitivity leaves the whole entry out of the PDF, and its files out of that export, unless you include it on the Export page."
       },
       "home": {
         "title": "Home Module",
@@ -1007,7 +1007,7 @@
         "pdfSafetyTitle": "Handling the PDF Safely",
         "pdfSafetyText": "The PDF has no password and isn't encrypted. That's deliberate: it has to be readable when nobody can open ForwardScribe. It also means your passphrase doesn't protect it, so treat it like the most private papers you own.",
         "pdfLeftOutTitle": "What the PDF Leaves Out",
-        "pdfLeftOut1": "Attached files are never in the PDF. It lists each file's name and size, but the file can only be opened in ForwardScribe. Print any file that people may need without the app, and keep it with the PDF.",
+        "pdfLeftOut1": "Attached files are never in the PDF. It lists each file's name and size, but not what is in it. For files that people may need without the app, use Export Attached Files, or print them and keep them with the PDF.",
         "pdfLeftOut2": "Anything marked High Sensitivity is left out unless you include its section on the Export page. This applies to the whole entry: a document marked High Sensitivity loses its title, location, notes and the names of all its attached files. The PDF says how many entries were left out.",
         "pdfLeftOut3": "Sensitivity can't be set for a single attached file. To treat two files differently, put them in separate document entries.",
         "encryptedTitle": "Encrypted JSON Export",
@@ -1017,7 +1017,10 @@
         "encrypted3": "Includes every entry, the attached files themselves, entries marked High Sensitivity, the audit log and your binder's settings",
         "encrypted4": "Safe to keep in cloud storage or on an external drive, as long as its passphrase is strong and kept somewhere else",
         "backupStrategyTitle": "Backup Strategy",
-        "backupStrategyText": "Export regularly and store backups in multiple locations: one with your executor, one in a safe deposit box, and one in secure cloud storage. Update whenever you make significant changes."
+        "backupStrategyText": "Export regularly and store backups in multiple locations: one with your executor, one in a safe deposit box, and one in secure cloud storage. Update whenever you make significant changes.",
+        "attachmentsTitle": "Exporting Attached Files",
+        "attachmentsDescription": "Export Attached Files saves every attached file in one ZIP file, with a folder for each document and a README that says where each original is kept. Any computer can open it without ForwardScribe. It follows the same High Sensitivity choice for Documents as the PDF, and says how many files are left out.",
+        "attachmentsSafety": "Like the PDF, the ZIP has no password and isn't encrypted, so your passphrase doesn't protect it. Anyone who gets it can open the files."
       },
       "security": {
         "title": "Security & Privacy",
@@ -1430,7 +1433,7 @@
   },
   "export": {
     "title": "Export & Backup",
-    "description": "Export your plan as PDF or create encrypted backups",
+    "description": "Export your plan as PDF, save attached files, or create encrypted backups",
     "pdfExport": "PDF Export",
     "pdfDescription": "Generate a printable PDF of your binder, to read without ForwardScribe.",
     "pdfWarning": "Warning:",
@@ -1477,7 +1480,8 @@
       "countOther": "{{count}} high-sensitivity items",
       "willBeExcluded": "will be excluded",
       "willBeIncluded": "will be included",
-      "includeAnyway": "Include anyway"
+      "includeAnyway": "Include anyway",
+      "attachments": "Your choice for Documents also decides whether their attached files go into Export Attached Files."
     },
     "encryptedFileWarning": "Important:",
     "encryptedFileWarningText": "The exported file is encrypted with a passphrase. You can use the same passphrase as your main binder or create a different one for additional security.",
@@ -1500,11 +1504,13 @@
       "importError": "Failed to import. Check your passphrase and try again.",
       "archiveFailed": "Couldn't save a copy of your current vault, so the backup wasn't restored. Nothing was changed.",
       "restoreNotSaved": "The backup couldn't be saved to your vault, so the restore didn't finish. Your previous vault is still in place. Please try again.",
-      "unsavedChanges": "Your latest changes aren't saved yet, and restoring a backup would lose them. Save them first, with the button at the top of the window."
+      "unsavedChanges": "Your latest changes aren't saved yet, and restoring a backup would lose them. Save them first, with the button at the top of the window.",
+      "attachmentsFailed": "Couldn't export the attached files. Nothing is wrong with your binder. Please try again, or save the files one at a time from Documents."
     },
     "success": {
       "encryptedExported": "Encrypted backup exported successfully",
-      "pdfExported": "PDF exported successfully"
+      "pdfExported": "PDF exported successfully",
+      "attachmentsExported": "Attached files exported successfully"
     },
     "modal": {
       "exportTitle": "Export Encrypted Backup",
@@ -1533,6 +1539,20 @@
       "item3": "Print the PDF and give a copy to someone you trust",
       "item4": "Keep your passphrases secure and accessible to trusted contacts",
       "item5": "Review and update your binder after major life changes"
+    },
+    "attachments": {
+      "title": "Export Attached Files",
+      "description": "The PDF only lists attached files by name. This saves the files themselves in one ZIP file, which any computer can open without ForwardScribe. Each document gets its own folder.",
+      "fileOne": "1 file",
+      "fileOther": "{{count}} files",
+      "summary": "{{files}} to export, {{size}} in total",
+      "leftOut": "{{files}} left out, from documents marked High Sensitivity. To include them, go to the yellow High-sensitivity content box under PDF Export, above, and tick Include anyway on the Documents line. That also puts those documents in the PDF.",
+      "warningText": "The ZIP has no password and isn't encrypted, just like the PDF. Your passphrase stops protecting these files once the ZIP is saved, so anyone who gets it can open them.",
+      "handling1": "Keep it on an encrypted drive, or print what matters and lock the printouts away with the PDF",
+      "handling2": "Don't save it in a synced or shared folder, and don't send it by ordinary email or chat",
+      "handling3": "When you make a new one, delete the old copies and empty the Trash",
+      "button": "Export Attached Files…",
+      "exporting": "Preparing files..."
     }
   },
   "auditLog": {

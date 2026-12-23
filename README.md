@@ -30,7 +30,7 @@ ForwardScribe never updates itself. **Settings → About → Check for Updates**
 
 ## What it does
 
-- **An information vault:** contacts with a notification order, email and device access, accounts and subscriptions, document locations, home care and maintenance, physical security, account recovery, emergency plans, wills and estate details, finances (including crypto and residual income), and notes. An audit log records what changed and when. Documents can carry attached files.
+- **An information vault:** contacts with a notification order, email and device access, accounts and subscriptions, document locations, home care and maintenance, physical security, account recovery, emergency plans, wills and estate details, finances (including crypto and residual income), and notes. An audit log records what changed and when. Documents can carry attached files, which can be exported together as one ZIP.
 - **A crisis-ready runbook:** a PDF with a First 24 Hours checklist, who to notify before anything goes on social media, where to find access details, and which accounts bill automatically.
 - **Sensitivity control:** every entry can be marked high-sensitivity. High-sensitivity content stays out of the PDF unless you include it, section by section, on the Export page.
 - **Shared access through your own sync:** point ForwardScribe at a folder synced by iCloud Drive, Dropbox, Google Drive, OneDrive, Syncthing, a NAS or anything else, and the same vault opens on another Mac. Sharing that folder with a partner or executor is done in your sync provider's own app. ForwardScribe is built for one person editing at a time, and if two devices edit before syncing, it asks which version to keep instead of overwriting either.
@@ -43,7 +43,7 @@ ForwardScribe never updates itself. **Settings → About → Check for Updates**
 - **No network, no accounts, no telemetry:** nothing leaves your Mac except through the sync folder you chose, and that only ever holds the encrypted file (or an unencrypted one, if you chose to skip encryption).
 - **Auto-lock:** the binder locks itself after 10 minutes of inactivity, or a timeout you choose in Settings.
 - **Your passphrase can't be recovered.** Write it down and keep it somewhere safe, apart from your Mac.
-- **PDF exports aren't encrypted,** so store printed or saved PDFs like the paper documents they replace.
+- **PDF and attached-file exports aren't encrypted,** so store them like the paper documents they replace.
 
 See [SECURITY.md](./SECURITY.md) for details and how to report a vulnerability.
 

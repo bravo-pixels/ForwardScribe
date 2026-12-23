@@ -25,6 +25,7 @@ export default defineConfig({
       "@tauri-apps/api/window",
       "@tauri-apps/plugin-dialog",
       "@tauri-apps/plugin-fs",
+      "fflate",
       "i18next",
       "jspdf",
       "lucide-react",

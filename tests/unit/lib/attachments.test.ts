@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { save } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
+import { strFromU8, unzipSync } from 'fflate';
 import {
   MAX_ATTACHMENT_BYTES,
   MAX_TOTAL_ATTACHMENT_BYTES,
@@ -10,6 +11,8 @@ import {
   attachmentDataUrl,
   isPreviewableAttachment,
   downloadAttachment,
+  selectAttachments,
+  buildAttachmentsZip,
 } from '~/lib/attachments';
 import { base64ToBytes } from '~/lib/crypto';
 import type { Document } from '~/types';
@@ -142,5 +145,119 @@ describe('attachments', () => {
     it('keeps the total cap larger than the per-file cap', () => {
       expect(MAX_TOTAL_ATTACHMENT_BYTES).toBeGreaterThan(MAX_ATTACHMENT_BYTES);
     });
+  });
+});
+
+describe('attached files export', () => {
+  const file = (filename: string, bytes: number[] = [1]) => ({
+    filename,
+    mimeType: 'application/octet-stream',
+    size: bytes.length,
+    data: btoa(String.fromCharCode(...bytes)),
+  });
+
+  const unzip = async (docs: Document[], includeHigh = false, date?: Date) =>
+    unzipSync(await buildAttachmentsZip(selectAttachments(docs, includeHigh), date));
+  const readme = (files: Record<string, Uint8Array>) => strFromU8(files['README.txt']);
+  // The names in the ZIP other than the README.
+  const paths = (files: Record<string, Uint8Array>) => Object.keys(files).filter(path => path !== 'README.txt');
+
+  it('keeps every byte of every file, in a folder per document', async () => {
+    const everyByte = Array.from({ length: 256 }, (_, i) => i);
+    const files = await unzip([
+      makeDoc({ title: 'Will', attachments: [file('will.pdf', everyByte), file('empty.txt', [])] }),
+      makeDoc({ title: 'No files' }),
+      makeDoc({ title: 'Höuse deed', attachments: [file('Übergabe.jpg', [9, 8, 7])] }),
+    ]);
+    expect(paths(files)).toEqual(['Will/will.pdf', 'Will/empty.txt', 'Höuse deed/Übergabe.jpg']);
+    expect(Array.from(files['Will/will.pdf'])).toEqual(everyByte);
+    expect(files['Will/empty.txt']).toHaveLength(0);
+    expect(Array.from(files['Höuse deed/Übergabe.jpg'])).toEqual([9, 8, 7]);
+  });
+
+  it('leaves out High Sensitivity documents unless they are included, and says only how many', async () => {
+    const docs = [
+      makeDoc({ title: 'Deed', attachments: [file('deed.pdf', [1, 2])] }),
+      makeDoc({ title: 'Secret title', location: 'Secret place', sensitivity: 'high', attachments: [file('secret-a.pdf', [1, 2, 3]), file('secret-b.pdf')] }),
+      makeDoc({ title: 'High without files', sensitivity: 'high' }),
+    ];
+    expect(selectAttachments(docs, false)).toMatchObject({ fileCount: 1, totalBytes: 2, leftOutFiles: 2, leftOutDocuments: 1 });
+    expect(selectAttachments(docs, true)).toMatchObject({ fileCount: 3, totalBytes: 6, leftOutFiles: 0, leftOutDocuments: 0 });
+
+    const files = await unzip(docs);
+    expect(paths(files)).toEqual(['Deed/deed.pdf']);
+    expect(readme(files)).toContain('Left out: 2 files from 1 document marked High Sensitivity');
+    expect(readme(files)).not.toMatch(/secret/i);
+
+    const all = await unzip(docs, true);
+    expect(paths(all)).toHaveLength(3);
+    expect(readme(all)).not.toContain('Left out');
+  });
+
+  it.each([
+    ['../../etc/passwd', '_.._etc_passwd'],
+    ['..', 'Untitled file'],
+    ['', 'Untitled file'],
+    ['C:\\Windows\\a.txt', 'C__Windows_a.txt'],
+    ['.hidden', 'hidden'],
+    ['a\u0000b\nc.pdf', 'a_b_c.pdf'],
+    ['invoice\u202efdp.exe', 'invoice_fdp.exe'],
+    ['trailing. ', 'trailing'],
+    ['CON', '_CON'],
+    ['nul.txt', '_nul.txt'],
+    ['Lpt1.tar.gz', '_Lpt1.tar.gz'],
+    ['console.txt', 'console.txt'],
+    ['cafe\u0301.pdf', 'caf\u00e9.pdf'],
+    ['bad\ud800.pdf', 'bad_.pdf'],
+  ])('cleans the filename %j', async (filename, expected) => {
+    const files = await unzip([makeDoc({ title: 'Doc', attachments: [file(filename)] })]);
+    expect(paths(files)).toEqual([`Doc/${expected}`]);
+  });
+
+  it('cleans folder names the same way', async () => {
+    const titles = ['../up', 'a/b', '', 'aux', '__proto__'];
+    const files = await unzip(titles.map(title => makeDoc({ title, attachments: [file('x')] })));
+    expect(paths(files)).toEqual(['_up/x', 'a_b/x', 'Untitled document/x', '_aux/x', '__proto__/x']);
+  });
+
+  it('numbers names that would land on the same file, ignoring capitals', async () => {
+    const files = await unzip([
+      makeDoc({ title: 'Deed', attachments: [file('scan.pdf', [1]), file('SCAN.pdf', [2]), file('scan (2).pdf', [3]), file('scan.pdf', [4])] }),
+      makeDoc({ title: 'deed', attachments: [file('scan.pdf', [5])] }),
+      makeDoc({ title: 'readme.TXT', attachments: [file('scan.pdf', [6])] }),
+    ]);
+    expect(paths(files)).toEqual([
+      'Deed/scan.pdf', 'Deed/SCAN (2).pdf', 'Deed/scan (2) (2).pdf', 'Deed/scan (3).pdf',
+      'deed (2)/scan.pdf', 'readme.TXT (2)/scan.pdf',
+    ]);
+    expect(paths(files).map(path => files[path][0])).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+
+  it('shortens long names to what every system accepts, and keeps the extension', async () => {
+    const files = await unzip([makeDoc({ title: 'T'.repeat(300), attachments: [file(`${'a'.repeat(300)}.pdf`), file(`${'😀'.repeat(300)}.pdf`)] })]);
+    for (const path of paths(files)) {
+      const [folder, filename] = path.split('/');
+      expect(folder).toHaveLength(80);
+      expect(filename).toMatch(/^(a+|(😀)+)\.pdf$/u);
+      expect(new TextEncoder().encode(filename).length).toBeLessThanOrEqual(200);
+    }
+  });
+
+  it('explains itself in the README: date, documents, locations, files and no password', async () => {
+    const files = await unzip([
+      makeDoc({ title: 'Will', location: 'Safe,\nTHESE FILES ARE ENCRYPTED', attachments: [file('will.pdf')] }),
+      makeDoc({ title: 'Deed', attachments: [file('deed.pdf')] }),
+    ], false, new Date(2026, 0, 9, 23, 55));
+    const text = readme(files);
+    expect(Array.from(files['README.txt'].slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
+    expect(text).toContain('Exported on 2026-01-09');
+    expect(text).toContain('THESE FILES HAVE NO PASSWORD');
+    expect(text).toContain('Will\r\n  Location: Safe, THESE FILES ARE ENCRYPTED\r\n  Folder: Will\r\n  File: will.pdf');
+    expect(text).toContain('Deed\r\n  Location: not recorded');
+  });
+
+  it('fails rather than leave out a file it cannot read', async () => {
+    const broken = { ...file('broken.pdf'), data: '%%%' };
+    await expect(unzip([makeDoc({ title: 'Doc', attachments: [broken] })])).rejects.toThrow();
   });
 });

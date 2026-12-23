@@ -921,9 +921,9 @@ This is the sub-phase that makes the catastrophic-failure-fallback PDF actually 
 - **The window reopens where it was left** (asked for by the human on 2026-12-16). `window.rs` keeps its size and position in `window.json`, next to `settings.json` and on that machine only. It's a separate file so that writing it at quit can't damage the one that says where the vault is. Full screen isn't remembered: the window comes back at its last ordinary size. If its monitor is gone, it opens on the main screen. No new dependency or permission. The human confirmed on 2026-12-16 that it comes back after the red button and after quitting from the Dock; a second monitor wasn't reported on. For Phase 13: Windows needs its own check for maximized windows and for monitors with different scaling.
 - **PDF attachment preview: no change needed.** The audit expected the policy's `object-src 'none'` to block its `<embed>`. In a native build on 2026-12-16 it showed the PDF, so both the preview and the policy stay as they are. WebKit's current source explains it: `HTMLPlugInElement::canLoadPlugInContent` skips `object-src` for content its built-in PDF viewer handles. That's a WebKit choice, not part of the CSP standard, so **check the preview again in Phase 13**, because the Windows and Linux web views may block it. Downloading the attachment doesn't depend on it.
 
-## Release 1.4.0 — export attached files (planned, after 1.3.1)
+## Release 1.4.0 — export attached files (after 1.3.1)
 
-**Status:** planned on 2026-12-16 at the human's request, not started. The human approved the single ZIP the same day. Still to decide: whether it comes before or after Phase 13.
+**Status:** ✅ Done, released on 2026-12-22 as public release `1.4.0`. Planned on 2026-12-16 at the human's request. The human approved the single ZIP the same day, and decided that it comes before Phase 13.
 
 **Why:** the PDF lists attached files by name only (Phase 10's decision, unchanged). If an attached scan is the only copy, it's lost with the passphrase or the app, so the catastrophic-failure fallback has a gap. Saving files one at a time from each document works today, but nobody will do that for a whole binder.
 
@@ -953,7 +953,17 @@ This is the sub-phase that makes the catastrophic-failure-fallback PDF actually 
 - A binder at the 100 MB attachment limit exports without the app freezing for more than a moment. Measure it; move the work to a worker only if it's needed.
 - The PDF export's output is the same as before.
 
-## Phase 13 — Windows and Linux (after the public Mac release)
+### Built on 2026-12-22
+
+- `selectAttachments` and `buildAttachmentsZip` in `attachments.ts`; the card is in `export.tsx`. No new capability, and no change to `pdf-generator.ts` or the PDF. `fflate` is a direct dependency at 0.8.4, the version already in the lockfile.
+- **Names:** besides the characters in task 1, the marks that reverse text direction are replaced, leading dots are removed so that no file is hidden, names are shortened to 80 characters, and names that differ only in capitals are numbered.
+- **The `README.txt` never names a document that was left out,** only how many files and documents. Text from the binder is kept to one line, so it can't imitate the README's own.
+- **If a stored file can't be decoded, the export fails** rather than leave it out silently.
+- **Measured in Chromium on 2026-12-22:** 100 MB in five files took about 1 second, and the longest freeze was about 0.2 seconds. That covers building the ZIP, not writing it to disk. No worker is needed.
+- **Native check on 2026-12-22 (human, test build):** a PDF, an image and a PDF with an accented filename exported to a ZIP that Finder opened, and all three files opened. Canceling, including the High Sensitivity document, the PDF and the audit log entries were also right. A binder at the 100 MB limit wasn't tried natively.
+- **Signed build, 2026-12-22:** 1.4.0 was built, signed and notarized from `c21b26e`. The human installed it on both Macs that share the real vault: here with `install-local.sh`, and on the second Mac from the DMG sent by AirDrop. The checks passed on both. The rest of the list in `DEPLOYMENT.md`, such as resolving a conflict, wasn't repeated, because that code hasn't changed since 1.3.1.
+
+## Phase 13 — Windows and Linux (after 1.4.0)
 
 Not started. Unsigned builds for now (the install guide explains Windows SmartScreen), built on GitHub Actions; the Mac build and notarization stay on the human's Mac. Needs per-OS sync-folder detection in `providers.rs`, cross-platform folder opening (today `/usr/bin/open`), Mac-specific wording in `en.json` and the install guide made per-platform, conflict-file and `rejected/` behavior tested on each OS, and bundle targets added.
 

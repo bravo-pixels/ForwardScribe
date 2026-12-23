@@ -22,6 +22,6 @@ Only the latest release on the [releases page](https://github.com/bravo-pixels/F
 ## What it doesn't protect against
 
 - **A binder you chose not to encrypt.** Its `vault.enc` is plain text, so anyone who gets the file, including through your sync service, can read it. You can add encryption at any time in Settings.
-- **PDF exports aren't encrypted.** Treat a printed or saved PDF like the paper documents it replaces.
+- **PDF exports and attached-file exports aren't encrypted.** Treat a printed or saved PDF, or a ZIP of attached files, like the paper documents it replaces.
 - **Older copies keep their passphrase.** Copies in the `rejected` folder, and encrypted backups, still open with the passphrase they were saved with. If you change your passphrase because someone may know the old one, delete those copies on every device.
 - **A compromised Mac.** Malware running as you while the binder is unlocked can read what's on screen and in memory.

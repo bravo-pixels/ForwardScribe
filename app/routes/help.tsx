@@ -512,6 +512,16 @@ export default function Help() {
             </ul>
           </div>
           <div>
+            <h3 className="font-semibold text-gray-900 dark:text-gray-100 mb-2">{t('help.sections.exportModule.attachmentsTitle')}</h3>
+            <p className="text-gray-700 dark:text-gray-300 mb-2">{t('help.sections.exportModule.attachmentsDescription')}</p>
+            <p className="text-gray-700 dark:text-gray-300 mb-2">{t('help.sections.exportModule.attachmentsSafety')}</p>
+            <ul className="list-disc list-inside text-gray-700 dark:text-gray-300 space-y-1">
+              <li>{t('export.attachments.handling1')}</li>
+              <li>{t('export.attachments.handling2')}</li>
+              <li>{t('export.attachments.handling3')}</li>
+            </ul>
+          </div>
+          <div>
             <h3 className="font-semibold text-gray-900 dark:text-gray-100 mb-2">{t('help.sections.exportModule.encryptedTitle')}</h3>
             <p className="text-gray-700 dark:text-gray-300 mb-2">{t('help.sections.exportModule.encryptedDescription')}</p>
             <ul className="text-gray-700 dark:text-gray-300 space-y-1 list-disc list-inside ml-4">

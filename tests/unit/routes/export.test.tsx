@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import Export from '~/routes/export';
 import { createEmptyPlan } from '~/lib/session-context';
-import type { Plan } from '~/types';
+import { strFromU8, unzipSync } from 'fflate';
+import type { Document, Plan } from '~/types';
 
 vi.mock('~/components/AppLayout', () => ({
   AppLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -636,5 +637,104 @@ describe('Export: only a file that was actually written counts as exported', () 
 
     expect((await screen.findAllByText('export.errors.exportFailed')).length).toBeGreaterThan(0);
     expect(mockSavePlan).not.toHaveBeenCalled();
+  });
+});
+
+describe('Export: attached files', () => {
+  const documentWith = (title: string, sensitivity: 'normal' | 'high', ...filenames: string[]): Document => ({
+    id: title, title, locationType: 'physical', location: '', details: '', notes: '', sensitivity,
+    attachments: filenames.map(filename => ({ filename, mimeType: 'text/plain', size: 2048, data: btoa(filename) })),
+  });
+  const button = () => screen.getByRole('button', { name: 'export.attachments.button' });
+  const summary = () => screen.getByTestId('attachments-summary').textContent;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockSaveFileAs.mockResolvedValue(true);
+    mockSavePlan.mockResolvedValue(undefined);
+    currentPlan = createEmptyPlan('Test', false);
+    currentPlan.documents = [
+      documentWith('Will', 'normal', 'will.pdf', 'codicil.pdf'),
+      documentWith('Trust', 'high', 'trust.pdf'),
+    ];
+  });
+
+  it('shows nothing when no document has a file', () => {
+    currentPlan.documents = [documentWith('Will', 'normal'), { ...documentWith('Old', 'normal'), attachments: undefined }];
+    render(<Export />);
+    expect(screen.queryByText('export.attachments.title')).not.toBeInTheDocument();
+  });
+
+  it('says how many files, their size, how many are left out, and that there is no password', () => {
+    render(<Export />);
+    expect(summary()).toContain('4.0 KB');
+    expect(summary()).toContain('export.attachments.leftOut');
+    expect(screen.getByText(/export\.attachments\.warningText/)).toBeInTheDocument();
+    for (const item of [1, 2, 3]) expect(screen.getByText(`export.attachments.handling${item}`)).toBeInTheDocument();
+  });
+
+  it('saves one ZIP without the high-sensitivity files, and logs counts but no names', async () => {
+    render(<Export />);
+    fireEvent.click(button());
+
+    expect(await screen.findByText('export.success.attachmentsExported')).toBeInTheDocument();
+    expect(mockSaveFileAs).toHaveBeenCalledTimes(1);
+    const [name, bytes] = mockSaveFileAs.mock.calls[0];
+    expect(name).toMatch(/^forwardscribe-attachments-\d{4}-\d{2}-\d{2}\.zip$/);
+    const files = unzipSync(bytes);
+    expect(Object.keys(files).sort()).toEqual(['README.txt', 'Will/codicil.pdf', 'Will/will.pdf']);
+    expect(strFromU8(files['Will/will.pdf'])).toBe('will.pdf');
+    expect(mockSavePlan.mock.calls).toEqual([
+      [currentPlan, 'export_attachments', 'Exported 2 attached files (1 high-sensitivity left out)'],
+    ]);
+  });
+
+  it("follows the PDF's choice for Documents", async () => {
+    render(<Export />);
+    fireEvent.click(checkbox('documents'));
+    expect(summary()).toContain('6.0 KB');
+    expect(summary()).not.toContain('export.attachments.leftOut');
+    fireEvent.click(button());
+
+    await waitFor(() => expect(mockSavePlan).toHaveBeenCalledTimes(1));
+    expect(Object.keys(unzipSync(mockSaveFileAs.mock.calls[0][1]))).toContain('Trust/trust.pdf');
+    expect(mockSavePlan.mock.calls[0][2]).toBe('Exported 3 attached files');
+  });
+
+  it('cannot export when every file is left out, but still says so', () => {
+    currentPlan.documents = [documentWith('Trust', 'high', 'trust.pdf')];
+    render(<Export />);
+    expect(summary()).toContain('export.attachments.leftOut');
+    expect(button()).toBeDisabled();
+  });
+
+  it('records nothing when Save As is canceled', async () => {
+    mockSaveFileAs.mockResolvedValue(false);
+    render(<Export />);
+    fireEvent.click(button());
+
+    await waitFor(() => expect(mockSaveFileAs).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(button()).toBeEnabled());
+    expect(mockSavePlan).not.toHaveBeenCalled();
+    expect(screen.queryByText('export.success.attachmentsExported')).not.toBeInTheDocument();
+  });
+
+  it('shows an error and records nothing when the ZIP cannot be written', async () => {
+    mockSaveFileAs.mockRejectedValue(new Error('disk full'));
+    render(<Export />);
+    fireEvent.click(button());
+
+    expect(await screen.findByText('export.errors.attachmentsFailed')).toBeInTheDocument();
+    expect(mockSavePlan).not.toHaveBeenCalled();
+    expect(button()).toBeEnabled();
+  });
+
+  it('does not call a saved ZIP a failure when only its log entry could not be saved', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockSavePlan.mockRejectedValue(new Error('disk full'));
+    render(<Export />);
+    fireEvent.click(button());
+
+    expect(await screen.findByText('export.success.attachmentsExported')).toBeInTheDocument();
   });
 });
