@@ -10,6 +10,7 @@ import {
 import type { Route } from "./+types/root";
 import "./app.css";
 import { SessionProvider } from "./lib/session-context";
+import { SearchProvider } from "./lib/search-context";
 import { ToastProvider } from "./lib/toast-context";
 import { LanguageProvider } from "./lib/language-context";
 import { ThemeProvider } from "./lib/theme-context";
@@ -61,7 +62,9 @@ export default function App() {
           <CloseGuard />
           <ToastProvider>
             <ConflictGate>
-              <Outlet />
+              <SearchProvider>
+                <Outlet />
+              </SearchProvider>
             </ConflictGate>
           </ToastProvider>
         </SessionProvider>

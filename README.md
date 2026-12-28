@@ -9,7 +9,7 @@ A private, encrypted binder for everything your family would need if something h
 ForwardScribe is a Mac app. Your binder is one encrypted file in a folder you choose, and the app makes no network calls. A printable PDF runbook is the backup plan if the app or your Mac is ever out of reach.
 
 <p align="center">
-  <img src="pics/demo.gif" alt="Creating a binder with demo data, browsing its sections, exporting the PDF runbook and locking it" width="800">
+  <img src="pics/demo.gif" alt="Creating a binder with demo data, browsing its sections, searching it, exporting the PDF runbook and locking it" width="800">
 </p>
 
 | | |
@@ -31,6 +31,7 @@ ForwardScribe never updates itself. **Settings → About → Check for Updates**
 ## What it does
 
 - **An information vault:** contacts with a notification order, email and device access, phone, utility, membership and online accounts, subscriptions, document locations, home care and maintenance, physical security, account recovery, emergency plans, wills and estate details, finances (including crypto and residual income), and notes. An audit log records what changed and when. Documents can carry attached files, which can be exported together as one ZIP.
+- **Search:** one search covers every section, including notes and the names of attached files. Text you mark as sensitive stays hidden in the results.
 - **A crisis-ready runbook:** a PDF with a First 24 Hours checklist, who to notify before anything goes on social media, where to find access details, and which accounts bill automatically.
 - **Sensitivity control:** every entry can be marked high-sensitivity. High-sensitivity content stays out of the PDF unless you include it, section by section, on the Export page.
 - **Shared access through your own sync:** point ForwardScribe at a folder synced by iCloud Drive, Dropbox, Google Drive, OneDrive, Syncthing, a NAS or anything else, and the same vault opens on another Mac. Sharing that folder with a partner or executor is done in your sync provider's own app. ForwardScribe is built for one person editing at a time, and if two devices edit before syncing, it asks which version to keep instead of overwriting either.

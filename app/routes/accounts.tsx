@@ -179,7 +179,7 @@ export default function Accounts() {
               <p className="text-gray-500 dark:text-gray-400 text-sm italic">{t('accounts.noSubscriptions')}</p>
             ) : (
               plan.accounts.subscriptions.map(sub => (
-                <div key={sub.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                <div key={sub.id} data-entry-id={sub.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
                   <div className="flex-1">
                     <div className="font-medium text-gray-900 dark:text-gray-100 flex items-center gap-2 flex-wrap">
                       {sub.name}
@@ -240,7 +240,7 @@ export default function Accounts() {
               <p className="text-gray-500 dark:text-gray-400 text-sm italic">{t('accounts.noSocialMedia')}</p>
             ) : (
               plan.accounts.socialMedia.map(social => (
-                <div key={social.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                <div key={social.id} data-entry-id={social.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
                   <div className="flex-1">
                     <div className="font-medium text-gray-900 dark:text-gray-100 flex items-center gap-2 flex-wrap">
                       {social.platform}
@@ -293,7 +293,7 @@ export default function Accounts() {
               <p className="text-gray-500 dark:text-gray-400 text-sm italic">{t('accounts.noCloudServices')}</p>
             ) : (
               plan.accounts.cloudServices.map(cloud => (
-                <div key={cloud.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                <div key={cloud.id} data-entry-id={cloud.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
                   <div className="flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <div className="font-medium text-gray-900 dark:text-gray-100">{cloud.name}</div>
@@ -330,7 +330,7 @@ export default function Accounts() {
               <p className="text-gray-500 dark:text-gray-400 text-sm italic">{t('accounts.noDomains')}</p>
             ) : (
               plan.accounts.domains.map(domain => (
-                <div key={domain.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                <div key={domain.id} data-entry-id={domain.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
                   <div className="flex-1">
                     <div className="font-medium text-gray-900 dark:text-gray-100 flex items-center gap-2 flex-wrap">
                       {domain.name}
@@ -361,7 +361,7 @@ export default function Accounts() {
               <p className="text-gray-500 dark:text-gray-400 text-sm italic">{t('accounts.noHosting')}</p>
             ) : (
               plan.accounts.hosting.map(hosting => (
-                <div key={hosting.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                <div key={hosting.id} data-entry-id={hosting.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
                   <div className="flex-1">
                     <div className="font-medium text-gray-900 dark:text-gray-100 flex items-center gap-2 flex-wrap">
                       {hosting.provider}

@@ -6,6 +6,7 @@ import { Input } from '~/components/Input';
 import { TextArea } from '~/components/TextArea';
 import { EmptyState } from '~/components/EmptyState';
 import { SensitivitySelect, SensitivityBadge } from '~/components/SensitivityControl';
+import { useClearFilterForSearch } from '~/lib/search-context';
 import { useSession } from '~/lib/session-context';
 import { useLanguage } from '~/lib/language-context';
 import { confirmAction } from '~/lib/confirm-action';
@@ -230,6 +231,8 @@ export default function Financial() {
       .filter((item) => selectedCategories.has(item.category))
       .sort((a, b) => b.id.localeCompare(a.id));
   }, [plan, selectedCategories]);
+
+  useClearFilterForSearch(() => setSelectedCategories(new Set(categories.map((c) => c.id))));
 
   const getCategoryInfo = (category: Category) => {
     return categories.find((c) => c.id === category)!;
@@ -655,7 +658,7 @@ export default function Financial() {
     };
 
     return (
-      <div key={item.id} className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 shadow-sm hover:shadow-md transition-shadow p-4">
+      <div key={item.id} data-entry-id={item.id} className="bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 shadow-sm hover:shadow-md transition-shadow p-4">
         <div className="flex items-start justify-between mb-3">
           <div className="flex items-center gap-2 flex-1 min-w-0">
             <span className="text-xl">{categoryInfo.icon}</span>

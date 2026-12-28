@@ -300,48 +300,56 @@ export default function WillTestaments() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
             <Input
               label={t('willTestaments.willLocation')}
+              data-entry-id="willTestaments.willLocation"
               value={keyDocsDraft.willLocation}
               onChange={(e) => setKeyDocsDraft({ ...keyDocsDraft, willLocation: e.target.value })}
               placeholder={t('willTestaments.willLocationPlaceholder')}
             />
             <Input
               label={t('willTestaments.trustLocation')}
+              data-entry-id="willTestaments.trustLocation"
               value={keyDocsDraft.trustLocation}
               onChange={(e) => setKeyDocsDraft({ ...keyDocsDraft, trustLocation: e.target.value })}
               placeholder={t('willTestaments.trustLocationPlaceholder')}
             />
             <Input
               label={t('willTestaments.executorName')}
+              data-entry-id="willTestaments.executor"
               value={keyDocsDraft.executor}
               onChange={(e) => setKeyDocsDraft({ ...keyDocsDraft, executor: e.target.value })}
               placeholder={t('willTestaments.executorPlaceholder')}
             />
             <Input
               label={t('willTestaments.executorContact')}
+              data-entry-id="willTestaments.executorContact"
               value={keyDocsDraft.executorContact}
               onChange={(e) => setKeyDocsDraft({ ...keyDocsDraft, executorContact: e.target.value })}
               placeholder={t('willTestaments.executorContactPlaceholder')}
             />
             <Input
               label={t('willTestaments.estateAttorney')}
+              data-entry-id="willTestaments.attorney"
               value={keyDocsDraft.attorney}
               onChange={(e) => setKeyDocsDraft({ ...keyDocsDraft, attorney: e.target.value })}
               placeholder={t('willTestaments.attorneyPlaceholder')}
             />
             <Input
               label={t('willTestaments.attorneyContact')}
+              data-entry-id="willTestaments.attorneyContact"
               value={keyDocsDraft.attorneyContact}
               onChange={(e) => setKeyDocsDraft({ ...keyDocsDraft, attorneyContact: e.target.value })}
               placeholder={t('willTestaments.attorneyContactPlaceholder')}
             />
             <Input
               label={t('willTestaments.accountant')}
+              data-entry-id="willTestaments.accountant"
               value={keyDocsDraft.accountant}
               onChange={(e) => setKeyDocsDraft({ ...keyDocsDraft, accountant: e.target.value })}
               placeholder={t('willTestaments.accountantPlaceholder')}
             />
             <Input
               label={t('willTestaments.accountantContact')}
+              data-entry-id="willTestaments.accountantContact"
               value={keyDocsDraft.accountantContact}
               onChange={(e) => setKeyDocsDraft({ ...keyDocsDraft, accountantContact: e.target.value })}
               placeholder={t('willTestaments.accountantContactPlaceholder')}
@@ -375,7 +383,7 @@ export default function WillTestaments() {
           ) : (
             <div className="space-y-3">
               {estateContacts.map((contact) => (
-                <div key={contact.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                <div key={contact.id} data-entry-id={contact.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
                   <div className="flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="font-semibold text-gray-900 dark:text-gray-100">{contact.name}</h3>
@@ -434,7 +442,7 @@ export default function WillTestaments() {
           ) : (
             <div className="space-y-3">
               {assets.map((asset) => (
-                <div key={asset.id} className="p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                <div key={asset.id} data-entry-id={asset.id} className="p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
                   <div className="flex items-start justify-between mb-3">
                     <div className="flex-1">
                       <div className="flex items-center gap-2 flex-wrap">
@@ -520,6 +528,7 @@ export default function WillTestaments() {
             <div>
               <TextArea
                 label={t('willTestaments.funeralPreferences')}
+                data-entry-id="willTestaments.funeralPreferences"
                 value={instructionsDraft.funeralPreferences}
                 onChange={(e) => setInstructionsDraft({ ...instructionsDraft, funeralPreferences: e.target.value })}
                 placeholder={t('willTestaments.funeralPreferencesPlaceholder')}
@@ -536,6 +545,7 @@ export default function WillTestaments() {
             <div>
               <TextArea
                 label={t('willTestaments.specialInstructions')}
+                data-entry-id="willTestaments.specialInstructions"
                 value={instructionsDraft.specialInstructions}
                 onChange={(e) => setInstructionsDraft({ ...instructionsDraft, specialInstructions: e.target.value })}
                 placeholder={t('willTestaments.specialInstructionsPlaceholder')}
@@ -552,6 +562,7 @@ export default function WillTestaments() {
             <div>
               <TextArea
                 label={t('willTestaments.generalNotes')}
+                data-entry-id="willTestaments.generalNotes"
                 value={instructionsDraft.generalNotes}
                 onChange={(e) => setInstructionsDraft({ ...instructionsDraft, generalNotes: e.target.value })}
                 placeholder={t('willTestaments.generalNotesPlaceholder')}

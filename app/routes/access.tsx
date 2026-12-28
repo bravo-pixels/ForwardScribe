@@ -158,7 +158,7 @@ export default function Access() {
               <p className="text-gray-500 dark:text-gray-400 text-sm italic">{t('access.noEmailsYet')}</p>
             ) : (
               plan.access.primaryEmails.map(email => (
-                <div key={email.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                <div key={email.id} data-entry-id={email.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
                   <div>
                     <div className="font-medium text-gray-900 dark:text-gray-100 flex items-center gap-2 flex-wrap">
                       {email.email}
@@ -184,6 +184,7 @@ export default function Access() {
         <Card title={t('access.passwordManager')}>
           <TextArea
             label={t('access.locationAndAccessInstructions')}
+            data-entry-id="access.passwordManagerNotes"
             value={passwordManagerDraft}
             onChange={(e) => setPasswordManagerDraft(e.target.value)}
             placeholder={t('access.passwordManagerPlaceholder')}
@@ -210,6 +211,7 @@ export default function Access() {
         <Card title={t('access.twoFA')}>
           <TextArea
             label={t('access.recoveryInformation')}
+            data-entry-id="access.twoFANotes"
             value={twoFADraft}
             onChange={(e) => setTwoFADraft(e.target.value)}
             placeholder={t('access.twoFAPlaceholder')}
@@ -242,7 +244,7 @@ export default function Access() {
               <p className="text-gray-500 dark:text-gray-400 text-sm italic">{t('access.noNetworkYet')}</p>
             ) : (
               plan.access.networkInfrastructure.map(network => (
-                <div key={network.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                <div key={network.id} data-entry-id={network.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
                   <div>
                     <div className="font-medium text-gray-900 dark:text-gray-100 flex items-center gap-2 flex-wrap">
                       {network.routerModemModel}
@@ -279,7 +281,7 @@ export default function Access() {
               <p className="text-gray-500 dark:text-gray-400 text-sm italic">{t('access.noIoTYet')}</p>
             ) : (
               plan.access.iotDevices.map(device => (
-                <div key={device.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                <div key={device.id} data-entry-id={device.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
                   <div>
                     <div className="font-medium text-gray-900 dark:text-gray-100 flex items-center gap-2 flex-wrap">
                       {device.name}
@@ -314,7 +316,7 @@ export default function Access() {
               <p className="text-gray-500 dark:text-gray-400 text-sm italic">{t('access.noDevicesYet')}</p>
             ) : (
               plan.access.devices.map(device => (
-                <div key={device.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                <div key={device.id} data-entry-id={device.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
                   <div>
                     <div className="font-medium text-gray-900 dark:text-gray-100 flex items-center gap-2 flex-wrap">
                       {device.name}

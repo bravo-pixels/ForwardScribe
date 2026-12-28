@@ -19,6 +19,18 @@
     "warning": "Warning: This action is permanent!",
     "protectYourData": "Protect Your Data"
   },
+  "search": {
+    "title": "Search",
+    "placeholder": "Search your binder",
+    "hint": "Type a name, a number or any words. Search looks through every section of your binder, including notes and the names of attached files.",
+    "pages": "Pages",
+    "resultCount": "Results: {{count}}",
+    "noResults": "Nothing matches \"{{query}}\"",
+    "noResultsHint": "Try fewer or shorter words. The Audit Log and Help have their own search.",
+    "showMore": "Show {{count}} more",
+    "hiddenText": "text hidden",
+    "attachedFile": "Attached file"
+  },
   "sensitivity": {
     "label": "Sensitivity Level",
     "normal": "Normal",
@@ -873,6 +885,19 @@
         "completeness7": "Emergency: Meeting locations and emergency contacts added",
         "quickTipTitle": "Quick Tip",
         "quickTipText": "Don't worry about achieving 100% completion. Focus on the sections most relevant to your situation. The dashboard helps identify gaps but isn't meant to be a checklist."
+      },
+      "search": {
+        "title": "Searching Your Binder",
+        "description": "Search looks through every section of your binder at once. Click Search at the top of any page, or press ⌘F or ⌘K.",
+        "howTitle": "How to Search",
+        "how1": "Type any words, in any order. Every word has to match. Capitals and accents don't matter",
+        "how2": "Type numbers with or without spaces and dashes",
+        "how3": "Use the up and down arrow keys to move through the results, and Return to open one. Search takes you to the entry and highlights it",
+        "how4": "Open Search again to get back to your last results",
+        "privacyTitle": "What Stays Hidden",
+        "privacyText": "Entries marked High Sensitivity are found, but the results show only the entry's name and the field that matched. Security answers, backup codes, safe combinations, alarm codes and access details for money accounts are always hidden this way. Your searches are never saved, and locking the binder clears them.",
+        "limitTitle": "What Search Doesn't Cover",
+        "limitText": "Search finds attached files by name, but not the text inside them. The Audit Log and this Help page have their own search."
       },
       "contacts": {
         "title": "Contacts Module",

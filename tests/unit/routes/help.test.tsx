@@ -19,6 +19,7 @@ describe('Help page modules', () => {
       'What is ForwardScribe?',
       'Getting Started',
       'Dashboard Module',
+      'Searching Your Binder',
       'Contacts Module',
       'Access Instructions Module',
       'Accounts Module',

@@ -6,7 +6,7 @@ ForwardScribe is downloaded from its releases page on GitHub, <https://github.co
 
 ## How to install
 
-1. **Double-click the DMG file** (it will be named something like `ForwardScribe_1.5.0_aarch64.dmg`).
+1. **Double-click the DMG file** (it will be named something like `ForwardScribe_1.6.0_aarch64.dmg`).
 2. A window will open showing the ForwardScribe icon and a shortcut to your Applications folder. **Drag ForwardScribe onto the Applications folder** to install it.
 3. Open your **Applications** folder (in Finder, click "Applications" in the sidebar) and **double-click ForwardScribe**.
 4. The first time, your Mac will say ForwardScribe was downloaded from the Internet and ask if you're sure you want to open it. **Click Open.** This is normal and only happens once.

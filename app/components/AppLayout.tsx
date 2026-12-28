@@ -1,10 +1,11 @@
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useSession } from '~/lib/session-context';
 import { Fragment, useEffect, useState } from 'react';
-import { Modal } from './Modal';
+import { isModalOpen, Modal } from './Modal';
 import { Button } from './Button';
 import { Input } from './Input';
 import { PassphraseStrengthMeter } from './PassphraseStrengthMeter';
+import { SearchWindow } from './SearchWindow';
 import { StaleWriteModal } from './StaleWriteModal';
 import { UnsavedChangesBanner } from './UnsavedChangesBanner';
 import { VaultSyncWatcher } from './VaultSyncWatcher';
@@ -12,12 +13,15 @@ import { ThemeToggle } from './ThemeToggle';
 import { findPassphraseProblem, MIN_PASSPHRASE_LENGTH } from '~/lib/passphrase';
 import { useLanguage } from '~/lib/language-context';
 import { useToast } from '~/lib/toast-context';
+import { useShowSearchedEntry } from '~/lib/search-context';
 import { VaultStaleError } from '~/lib/vault-storage';
-import { Lock, AlertTriangle, Info, LayoutDashboard, Users, Key, CreditCard, FileText, Home as HomeIcon, Shield, KeyRound, Scale, DollarSign, AlertCircle, StickyNote, Package, BookOpen, Settings, Menu, X, Activity } from 'lucide-react';
+import { Lock, AlertTriangle, Info, LayoutDashboard, Users, Key, CreditCard, FileText, Home as HomeIcon, Shield, KeyRound, Scale, DollarSign, AlertCircle, StickyNote, Package, BookOpen, Settings, Menu, X, Activity, Search } from 'lucide-react';
 
 interface AppLayoutProps {
   children: React.ReactNode;
 }
+
+const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform);
 
 export function AppLayout({ children }: AppLayoutProps) {
   const { isLocked, lock, timeUntilAutoLock, plan, isEncrypted, addEncryption, resetPlan } = useSession();
@@ -28,6 +32,7 @@ export function AppLayout({ children }: AppLayoutProps) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [showEncryptionModal, setShowEncryptionModal] = useState(false);
   const [showResetModal, setShowResetModal] = useState(false);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [passphrase, setPassphrase] = useState('');
   const [confirmPassphrase, setConfirmPassphrase] = useState('');
   const [loading, setLoading] = useState(false);
@@ -38,6 +43,21 @@ export function AppLayout({ children }: AppLayoutProps) {
       navigate('/');
     }
   }, [isLocked, plan, navigate]);
+
+  useShowSearchedEntry();
+
+  useEffect(() => {
+    const handleShortcut = (e: KeyboardEvent) => {
+      // On a Mac, Ctrl+F and Ctrl+K move the cursor and delete text.
+      const isShortcut = (IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.shiftKey && !e.altKey;
+      if (!isShortcut || !['f', 'k'].includes(e.key.toLowerCase())) return;
+      e.preventDefault();
+      // Going to another page from a form would lose what's been typed in it.
+      if (!isModalOpen()) setIsSearchOpen(true);
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  }, []);
 
   const handleLock = () => {
     lock();
@@ -135,6 +155,15 @@ export function AppLayout({ children }: AppLayoutProps) {
               )}
             </div>
             <div className="flex items-center gap-2 flex-shrink-0">
+              <button
+                onClick={() => setIsSearchOpen(true)}
+                aria-label={t('search.title')}
+                title={`${t('search.title')} (${IS_MAC ? '⌘F' : 'Ctrl+F'})`}
+                className="px-3 py-2 sm:px-4 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors flex items-center gap-2"
+              >
+                <Search className="w-4 h-4 sm:w-5 sm:h-5" />
+                <span className="hidden sm:inline">{t('search.title')}</span>
+              </button>
               <button
                 onClick={handleLock}
                 className="px-3 py-2 sm:px-4 bg-gray-600 text-white rounded-lg hover:bg-gray-700 dark:bg-gray-700 dark:hover:bg-gray-600 transition-colors flex items-center gap-2"
@@ -291,6 +320,8 @@ export function AppLayout({ children }: AppLayoutProps) {
           </main>
         </div>
       </div>
+
+      {isSearchOpen && <SearchWindow pages={navItems} onClose={() => setIsSearchOpen(false)} />}
 
       <Modal
         isOpen={showEncryptionModal}

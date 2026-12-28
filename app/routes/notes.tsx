@@ -7,6 +7,7 @@ import { Input } from '~/components/Input';
 import { TextArea } from '~/components/TextArea';
 import { EmptyState } from '~/components/EmptyState';
 import { SensitivitySelect, SensitivityBadge } from '~/components/SensitivityControl';
+import { useClearFilterForSearch } from '~/lib/search-context';
 import { useSession } from '~/lib/session-context';
 import { useModalForm } from '~/hooks/useModalForm';
 import { usePlanUpdater } from '~/hooks/usePlanUpdater';
@@ -20,6 +21,7 @@ export default function Notes() {
   const { updatePlan } = usePlanUpdater();
   const { t } = useLanguage();
   const [searchQuery, setSearchQuery] = useState('');
+  useClearFilterForSearch(() => setSearchQuery(''));
 
   const noteForm = useModalForm<Partial<Note>>({
     title: '',
@@ -141,6 +143,7 @@ export default function Notes() {
               {sortedNotes.map((note) => (
                 <div
                   key={note.id}
+                  data-entry-id={note.id}
                   // Note cards match the app's standard card background (like every other card),
                   // so they stay dark-mode consistent. note.color becomes a left-border accent
                   // stripe instead of a full-card fill — a light pastel fill can't be dark-mode

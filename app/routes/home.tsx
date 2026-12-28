@@ -87,6 +87,7 @@ export default function Home() {
               {sortedItems.map((item) => (
                 <div
                   key={item.id}
+                  data-entry-id={item.id}
                   className="rounded-lg border border-gray-200 dark:border-gray-700 shadow-sm hover:shadow-md transition-shadow overflow-hidden flex flex-col bg-white dark:bg-gray-800"
                 >
                   <div className="p-4 flex-1 flex flex-col">

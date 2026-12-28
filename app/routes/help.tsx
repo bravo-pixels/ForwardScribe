@@ -116,6 +116,32 @@ export default function Help() {
       ),
     },
     {
+      id: 'search',
+      title: t('help.sections.search.title'),
+      content: (
+        <div className="space-y-4">
+          <p className="text-gray-700 dark:text-gray-300">{t('help.sections.search.description')}</p>
+          <div>
+            <h3 className="font-semibold text-gray-900 dark:text-gray-100 mb-2">{t('help.sections.search.howTitle')}</h3>
+            <ul className="text-gray-700 dark:text-gray-300 space-y-1 list-disc list-inside ml-4">
+              <li>{t('help.sections.search.how1')}</li>
+              <li>{t('help.sections.search.how2')}</li>
+              <li>{t('help.sections.search.how3')}</li>
+              <li>{t('help.sections.search.how4')}</li>
+            </ul>
+          </div>
+          <div>
+            <h3 className="font-semibold text-gray-900 dark:text-gray-100 mb-2">{t('help.sections.search.privacyTitle')}</h3>
+            <p className="text-gray-700 dark:text-gray-300">{t('help.sections.search.privacyText')}</p>
+          </div>
+          <div>
+            <h3 className="font-semibold text-gray-900 dark:text-gray-100 mb-2">{t('help.sections.search.limitTitle')}</h3>
+            <p className="text-gray-700 dark:text-gray-300">{t('help.sections.search.limitText')}</p>
+          </div>
+        </div>
+      ),
+    },
+    {
       id: 'contacts',
       title: t('help.sections.contacts.title'),
       content: (

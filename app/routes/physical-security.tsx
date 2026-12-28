@@ -103,7 +103,7 @@ export default function PhysicalSecurity() {
               <p className="text-gray-500 dark:text-gray-400 text-sm italic">{t('physicalSecurity.noSafesYet')}</p>
             ) : (
               plan.physicalSecurity.safes.map(safe => (
-                <div key={safe.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                <div key={safe.id} data-entry-id={safe.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
                   <div>
                     <div className="font-medium text-gray-900 dark:text-gray-100 flex items-center gap-2 flex-wrap">
                       {safe.location}
@@ -132,7 +132,7 @@ export default function PhysicalSecurity() {
               <p className="text-gray-500 dark:text-gray-400 text-sm italic">{t('physicalSecurity.noCabinetsYet')}</p>
             ) : (
               plan.physicalSecurity.cabinets.map(cabinet => (
-                <div key={cabinet.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                <div key={cabinet.id} data-entry-id={cabinet.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
                   <div>
                     <div className="font-medium text-gray-900 dark:text-gray-100 flex items-center gap-2 flex-wrap">
                       {cabinet.type}
@@ -161,7 +161,7 @@ export default function PhysicalSecurity() {
               <p className="text-gray-500 dark:text-gray-400 text-sm italic">{t('physicalSecurity.noSystemsYet')}</p>
             ) : (
               plan.physicalSecurity.securitySystems.map(system => (
-                <div key={system.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                <div key={system.id} data-entry-id={system.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
                   <div>
                     <div className="font-medium text-gray-900 dark:text-gray-100 flex items-center gap-2 flex-wrap">
                       {system.systemType}
@@ -190,7 +190,7 @@ export default function PhysicalSecurity() {
               <p className="text-gray-500 dark:text-gray-400 text-sm italic">{t('physicalSecurity.noKeysYet')}</p>
             ) : (
               plan.physicalSecurity.keys.map(key => (
-                <div key={key.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                <div key={key.id} data-entry-id={key.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
                   <div>
                     <div className="font-medium text-gray-900 dark:text-gray-100 flex items-center gap-2 flex-wrap">
                       {key.keyType}

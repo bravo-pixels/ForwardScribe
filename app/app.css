@@ -60,3 +60,19 @@ button:not(:disabled) {
 .animate-slide-in-right {
   animation: slide-in-right 0.3s ease-out;
 }
+
+/* Clears the sticky header when search scrolls to an entry. */
+[data-entry-id] {
+  scroll-margin: 7rem 0 2rem;
+}
+
+/* Search moves the focus to the entry, which has its own highlight. */
+:where(div[data-entry-id]):focus {
+  outline: none;
+}
+
+/* Set for a few seconds on the entry that search opened (search-context.tsx). */
+[data-search-highlight] {
+  outline: 3px solid var(--color-blue-500);
+  outline-offset: 2px;
+}

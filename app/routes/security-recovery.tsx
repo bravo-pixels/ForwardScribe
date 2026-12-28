@@ -91,7 +91,7 @@ export default function SecurityRecovery() {
               <p className="text-gray-500 dark:text-gray-400 text-sm italic">{t('securityRecovery.noQuestionsYet')}</p>
             ) : (
               plan.securityRecovery.securityQuestions.map(question => (
-                <div key={question.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                <div key={question.id} data-entry-id={question.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
                   <div>
                     <div className="font-medium text-gray-900 dark:text-gray-100 flex items-center gap-2 flex-wrap">
                       {question.question}
@@ -117,6 +117,7 @@ export default function SecurityRecovery() {
         <Card title={t('securityRecovery.backupCodes')}>
           <TextArea
             label={t('securityRecovery.backupCodesLabel')}
+            data-entry-id="securityRecovery.backupCodes"
             value={backupCodesDraft}
             onChange={(e) => setBackupCodesDraft(e.target.value)}
             placeholder={t('securityRecovery.backupCodesPlaceholder')}
@@ -143,6 +144,7 @@ export default function SecurityRecovery() {
         <Card title={t('securityRecovery.recoveryNotes')}>
           <TextArea
             label={t('securityRecovery.recoveryNotesLabel')}
+            data-entry-id="securityRecovery.recoveryNotes"
             value={recoveryNotesDraft}
             onChange={(e) => setRecoveryNotesDraft(e.target.value)}
             placeholder={t('securityRecovery.recoveryNotesPlaceholder')}

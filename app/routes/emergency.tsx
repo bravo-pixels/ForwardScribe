@@ -118,7 +118,7 @@ export default function Emergency() {
               <p className="text-gray-500 dark:text-gray-400 text-sm italic">{t('emergency.noMeetingLocations')}</p>
             ) : (
               plan.emergency.meetingLocations.map(loc => (
-                <div key={loc.id} className="flex items-start justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                <div key={loc.id} data-entry-id={loc.id} className="flex items-start justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
                   <div className="flex-1">
                     <div className="font-medium text-gray-900 dark:text-gray-100 flex items-center gap-2 flex-wrap">
                       {loc.name}
@@ -144,6 +144,7 @@ export default function Emergency() {
         <Card title={t('emergency.utilityShutoffs')}>
           <TextArea
             label={t('emergency.fields.shutoffLabel')}
+            data-entry-id="emergency.utilityShutoffNotes"
             value={utilityShutoffDraft}
             onChange={(e) => setUtilityShutoffDraft(e.target.value)}
             placeholder={t('emergency.fields.shutoffPlaceholder')}
@@ -174,7 +175,7 @@ export default function Emergency() {
               <p className="text-gray-500 dark:text-gray-400 text-sm italic">{t('emergency.noEmergencyContacts')}</p>
             ) : (
               plan.emergency.emergencyContacts.map(contact => (
-                <div key={contact.id} className="flex items-start justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                <div key={contact.id} data-entry-id={contact.id} className="flex items-start justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
                   <div className="flex-1">
                     <div className="font-medium text-gray-900 dark:text-gray-100 flex items-center gap-2 flex-wrap">
                       {contact.name}
@@ -205,7 +206,7 @@ export default function Emergency() {
               <p className="text-gray-500 dark:text-gray-400 text-sm italic">{t('emergency.noGrabListItems')}</p>
             ) : (
               plan.emergency.grabList.sort((a, b) => (a.priority || 99) - (b.priority || 99)).map(item => (
-                <div key={item.id} className="flex items-center gap-3 p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                <div key={item.id} data-entry-id={item.id} className="flex items-center gap-3 p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
                   <div className="flex-shrink-0 w-8 h-8 bg-blue-600 text-white rounded-full flex items-center justify-center font-semibold">
                     {item.priority}
                   </div>
@@ -232,6 +233,7 @@ export default function Emergency() {
 
         <Card title={t('emergency.generalEmergencyNotes')}>
           <TextArea
+            data-entry-id="emergency.generalNotes"
             value={generalNotesDraft}
             onChange={(e) => setGeneralNotesDraft(e.target.value)}
             placeholder={t('emergency.fields.generalNotesPlaceholder')}

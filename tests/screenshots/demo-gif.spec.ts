@@ -11,6 +11,12 @@ test('demo walkthrough', async ({ page }) => {
     await openSection(page, section);
     await page.waitForTimeout(1300);
   }
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.waitForTimeout(500);
+  await page.getByLabel('Search your binder').pressSequentially('verizon', { delay: 90 });
+  await page.waitForTimeout(1500);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(1800);
   await openSection(page, /Export/i);
   await page.waitForTimeout(1000);
   await page.getByRole('button', { name: /Generate PDF/i }).hover();

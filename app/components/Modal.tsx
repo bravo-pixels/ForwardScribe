@@ -13,6 +13,8 @@ interface ModalProps {
 // Every open modal, in the order they were opened.
 const openModals: (() => void)[] = [];
 
+export const isModalOpen = () => openModals.length > 0;
+
 export function Modal({ isOpen, onClose, title, children, footer }: ModalProps) {
   useEffect(() => {
     if (isOpen) {

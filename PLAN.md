@@ -979,7 +979,22 @@ This is the sub-phase that makes the catastrophic-failure-fallback PDF actually 
 - **Also fixed, found while testing natively:** Load Demo Data didn't compare the passphrase with its confirmation, so a typo locked the demo binder. Create Binder always did.
 - **Signed build, 2026-12-28:** 1.5.0 was built, signed and notarized from `961033b`. The human installed it on both Macs that share the real vault, here with `install-local.sh` and on the second Mac from the DMG, and reported that both pass. DMG SHA-256: `f5f9815cba49365b8abdb87a1f86b74f05476ee2db8f0c188fd285cd42874528`.
 
-## Phase 13 — Windows and Linux (after 1.5.0)
+## Release 1.6.0 — app-wide search (after 1.5.0)
+
+**Status:** ✅ Done, released on 2026-12-28 as public release `1.6.0`. Built the same day at the human's request. The human checked it in a native test build the same day, including ⌘F and ⌘K, and reported that it all works. The signed build passed too.
+
+One search window over the whole binder, opened from the header or with ⌘F or ⌘K. It scans the unlocked binder in memory each time, with no index, no new package, and no change to the vault, the encryption or the PDF.
+
+- **`search-fields.ts` lists every field in the data model.** Its types need a label, or `null` to leave the field out, so a field added to `app/types` fails the type check until someone decides. Mark anything that works like a password as `secret`.
+- **Matching (`search.ts`):** every word has to match somewhere in the entry, in any order. Names come first, then text, then the names of filled-in fields.
+- **Hidden text:** results never show text from a High Sensitivity entry (its name still shows, as it does on its page) or from a `secret` field: security answers, backup codes, safe combinations, alarm codes, crypto access instructions and residual income access details.
+- **The search is kept in memory only** (`search-context.tsx`) and cleared on lock. It isn't put in the address, the vault or the Audit Log.
+- **Opening a result:** each entry has a `data-entry-id` on its page. A new list needs one too; `search-targets.test.tsx` fails if a demo entry can't be reached.
+- **Left out:** text inside attached files, the Audit Log and Help (both have their own search), and the social media and private message drafts, which no page shows.
+- The shortcut does nothing while a form is open, because going to another page would lose what's typed in it.
+- **Signed build, 2026-12-28:** 1.6.0 was built, signed and notarized from `711e007`. The human installed it on both Macs that share the real vault, here with `install-local.sh` and on the second Mac from the DMG, and reported that both pass. DMG SHA-256: `bfe6dd7e9e08498e9f5a8ebecd42d1e4dee9731ba47bf056470aca6dc8f4704e`.
+
+## Phase 13 — Windows and Linux (after 1.6.0)
 
 Not started. Unsigned builds for now (the install guide explains Windows SmartScreen), built on GitHub Actions; the Mac build and notarization stay on the human's Mac. Needs per-OS sync-folder detection in `providers.rs`, cross-platform folder opening (today `/usr/bin/open`), Mac-specific wording in `en.json` and the install guide made per-platform, conflict-file and `rejected/` behavior tested on each OS, and bundle targets added.
 

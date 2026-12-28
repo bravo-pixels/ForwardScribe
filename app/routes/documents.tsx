@@ -157,7 +157,7 @@ export default function Documents() {
                   <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3">{t('documents.normalDocuments')}</h3>
                   <div className="space-y-3">
                     {normalDocs.map(doc => (
-                      <div key={doc.id} className="flex items-start justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                      <div key={doc.id} data-entry-id={doc.id} className="flex items-start justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
                         <div className="flex-1">
                           <div className="font-medium text-gray-900 dark:text-gray-100">{doc.title}</div>
                           <div className="text-sm text-gray-600 dark:text-gray-400 mt-1">
@@ -208,7 +208,7 @@ export default function Documents() {
                   </div>
                   <div className="space-y-3">
                     {highSensitivityDocs.map(doc => (
-                      <div key={doc.id} className="flex items-start justify-between p-4 bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-lg">
+                      <div key={doc.id} data-entry-id={doc.id} className="flex items-start justify-between p-4 bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-lg">
                         <div className="flex-1">
                           <div className="flex items-center gap-2">
                             <div className="font-medium text-gray-900 dark:text-gray-100">{doc.title}</div>

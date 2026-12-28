@@ -205,6 +205,7 @@ export default function Contacts() {
               return (
                 <div
                   key={contact.id}
+                  data-entry-id={contact.id}
                   className={`rounded-lg border shadow-sm hover:shadow-md transition-all overflow-hidden flex flex-col ${
                     contact.notifyBeforeSocial
                       ? 'border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950 ring-2 ring-blue-200'

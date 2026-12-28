@@ -105,7 +105,7 @@ export function ServiceAccountsCard<T extends ServiceAccount>({
           items.map(item => {
             const name = String(item[nameField.key] ?? '');
             return (
-              <div key={item.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
+              <div key={item.id} data-entry-id={item.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
                 <div className="flex-1 min-w-0 break-words">
                   <div className="font-medium text-gray-900 dark:text-gray-100 flex items-center gap-2 flex-wrap">
                     {name}
