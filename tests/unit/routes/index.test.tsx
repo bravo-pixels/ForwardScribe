@@ -228,6 +228,23 @@ describe('13: the start screen checks new passphrases only', () => {
     expect(mockCreateDemoPlan).not.toHaveBeenCalled();
   });
 
+  // Regression: only Create Binder compared the two, so a typo in the first box encrypted the
+  // demo with a passphrase nobody knew.
+  it.each(['', 'maple harbor lantren'])('refuses demo data when the confirmation is "%s"', async (confirmation) => {
+    mockIsFirstRun = true;
+    renderIndex();
+    fillPassphrase('maple harbor lantern');
+    fireEvent.change(document.querySelectorAll('input[type="password"]')[1], { target: { value: confirmation } });
+    fireEvent.click(screen.getByText('welcome.loadDemoData'));
+    fireEvent.click(screen.getByText('welcome.loadDemoData'));
+    expect(await screen.findByText('welcome.errorPassphraseMismatch')).toBeInTheDocument();
+    expect(mockCreateDemoPlan).not.toHaveBeenCalled();
+
+    fillPassphrase('maple harbor lantern');
+    fireEvent.click(screen.getByText('welcome.loadDemoData'));
+    await waitFor(() => expect(mockCreateDemoPlan).toHaveBeenCalledWith('maple harbor lantern'));
+  });
+
   it('still unlocks with an old short passphrase, and says nothing about it', async () => {
     renderIndex();
     fillPassphrase('password');

@@ -11,8 +11,9 @@ import { confirmAction } from '~/lib/confirm-action';
 import { useModalForm } from '~/hooks/useModalForm';
 import { usePlanUpdater } from '~/hooks/usePlanUpdater';
 import { DetailRow } from '~/components/DetailRow';
+import { ServiceAccountsCard, StatusBadge } from '~/components/ServiceAccountsCard';
 import { SensitivitySelect, SensitivityBadge } from '~/components/SensitivityControl';
-import type { Subscription, CloudService, Domain, HostingAccount, AccountStatus, SocialMediaAccount, SocialMediaDisposition } from '~/types';
+import type { AccountsInfo, Subscription, CloudService, Domain, HostingAccount, AccountStatus, SocialMediaAccount, SocialMediaDisposition } from '~/types';
 import { Edit2, Trash2 } from 'lucide-react';
 
 export default function Accounts() {
@@ -20,11 +21,16 @@ export default function Accounts() {
   const { t } = useLanguage();
   const { updatePlan } = usePlanUpdater();
 
-  const subForm = useModalForm<Partial<Subscription>>({ name: '', type: '', status: 'review', notes: '', autoPayEnabled: false, contractEndDate: '', cancellationNoticeDays: 0, paymentMethod: '', sensitivity: 'normal' });
+  const subForm = useModalForm<Partial<Subscription>>({ name: '', type: '', status: 'review', notes: '', autoPayEnabled: false, contractEndDate: '', cancellationNoticeDays: 0, paymentMethod: '', monthlyFee: '', sensitivity: 'normal' });
   const cloudForm = useModalForm<Partial<CloudService>>({ name: '', provider: '', status: 'review', billingWarning: false, notes: '', autoPayEnabled: false, sensitivity: 'normal' });
   const domainForm = useModalForm<Partial<Domain>>({ name: '', registrar: '', expirationDate: '', notes: '', sensitivity: 'normal' });
   const hostingForm = useModalForm<Partial<HostingAccount>>({ provider: '', accountName: '', renewalDate: '', notes: '', sensitivity: 'normal' });
   const socialForm = useModalForm<Partial<SocialMediaAccount>>({ platform: '', username: '', disposition: 'keep', exportInstructions: '', notes: '', sensitivity: 'normal' });
+
+  const saveList = <K extends keyof AccountsInfo>(key: K) => async (items: AccountsInfo[K], message: string) => {
+    if (!plan) return;
+    await updatePlan({ ...plan, accounts: { ...plan.accounts, [key]: items } }, message);
+  };
 
   const handleSaveSubscription = async () => {
     if (!plan || !subForm.formData.name) return;
@@ -122,7 +128,52 @@ export default function Accounts() {
           <p className="text-sm sm:text-base text-gray-600 dark:text-gray-400">{t('accounts.description')}</p>
         </div>
 
-        <Card title={t('accounts.subscriptions')} action={<Button onClick={() => subForm.openModal()}>{t('common.add')}</Button>}>
+        <ServiceAccountsCard
+          title={t('accounts.phoneInternet')}
+          description={t('accounts.phoneInternetDescription')}
+          emptyText={t('accounts.noPhoneInternet')}
+          addTitle={t('accounts.addPhoneInternet')}
+          editTitle={t('accounts.editPhoneInternet')}
+          addedMessage={t('accounts.phoneInternetAdded')}
+          updatedMessage={t('accounts.phoneInternetUpdated')}
+          items={plan.accounts.phoneInternet}
+          onSave={saveList('phoneInternet')}
+          fields={[
+            { key: 'provider', label: t('accounts.fields.provider'), placeholder: t('accounts.fields.phoneProviderPlaceholder') },
+            { key: 'type', label: t('accounts.fields.type'), placeholder: t('accounts.fields.phoneTypePlaceholder') },
+            { key: 'beforeCancelling', label: t('accounts.fields.beforeCancelling'), placeholder: t('accounts.fields.beforeCancellingPlaceholder'), kind: 'multiline' },
+            { key: 'phoneNumber', label: t('accounts.fields.phoneNumber') },
+            { key: 'accountNumber', label: t('accounts.fields.accountNumber') },
+            { key: 'contactInfo', label: t('accounts.fields.contactInfo'), placeholder: t('accounts.fields.contactInfoPlaceholder') },
+            { key: 'monthlyFee', label: t('accounts.fields.monthlyFee'), placeholder: t('accounts.fields.monthlyFeePlaceholder') },
+            { key: 'paymentMethod', label: t('accounts.fields.paymentMethod'), placeholder: t('accounts.fields.paymentMethodPlaceholder') },
+            { key: 'autoPayEnabled', label: t('accounts.fields.autoPayEnabled'), kind: 'checkbox' },
+          ]}
+        />
+
+        <ServiceAccountsCard
+          title={t('accounts.householdServices')}
+          description={t('accounts.householdServicesDescription')}
+          emptyText={t('accounts.noHouseholdService')}
+          addTitle={t('accounts.addHouseholdService')}
+          editTitle={t('accounts.editHouseholdService')}
+          addedMessage={t('accounts.householdServiceAdded')}
+          updatedMessage={t('accounts.householdServiceUpdated')}
+          items={plan.accounts.householdServices}
+          onSave={saveList('householdServices')}
+          fields={[
+            { key: 'provider', label: t('accounts.fields.provider'), placeholder: t('accounts.fields.householdProviderPlaceholder') },
+            { key: 'type', label: t('accounts.fields.type'), placeholder: t('accounts.fields.householdTypePlaceholder') },
+            { key: 'accountNumber', label: t('accounts.fields.accountNumber') },
+            { key: 'contactInfo', label: t('accounts.fields.contactInfo'), placeholder: t('accounts.fields.contactInfoPlaceholder') },
+            { key: 'serviceAddress', label: t('accounts.fields.serviceAddress'), placeholder: t('accounts.fields.serviceAddressPlaceholder') },
+            { key: 'monthlyFee', label: t('accounts.fields.typicalMonthlyCost'), placeholder: t('accounts.fields.monthlyFeePlaceholder') },
+            { key: 'paymentMethod', label: t('accounts.fields.paymentMethod'), placeholder: t('accounts.fields.paymentMethodPlaceholder') },
+            { key: 'autoPayEnabled', label: t('accounts.fields.autoPayEnabled'), kind: 'checkbox' },
+          ]}
+        />
+
+        <Card title={t('accounts.subscriptions')} action={<Button aria-label={t('accounts.addSubscription')} onClick={() => subForm.openModal()}>{t('common.add')}</Button>}>
           <div className="space-y-3">
             {plan.accounts.subscriptions.length === 0 ? (
               <p className="text-gray-500 dark:text-gray-400 text-sm italic">{t('accounts.noSubscriptions')}</p>
@@ -135,12 +186,15 @@ export default function Accounts() {
                       <SensitivityBadge sensitivity={sub.sensitivity} />
                     </div>
                     <div className="text-sm text-gray-600 dark:text-gray-400">{sub.type}</div>
+                    <DetailRow label={t('accounts.fields.monthlyFee')} value={sub.monthlyFee} />
+                    <DetailRow label={t('accounts.fields.paymentMethod')} value={sub.paymentMethod} />
+                    <DetailRow label={t('accounts.fields.autoPayEnabled')} value={sub.autoPayEnabled ? t('common.yes') : undefined} />
+                    <DetailRow label={t('accounts.fields.contractEndDate')} value={sub.contractEndDate} />
+                    <DetailRow label={t('accounts.fields.cancellationNoticeDays')} value={sub.cancellationNoticeDays ? String(sub.cancellationNoticeDays) : undefined} />
                     <DetailRow label={t('contacts.notes')} value={sub.notes} />
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className={`px-2 py-1 text-xs rounded ${sub.status === 'keep' ? 'bg-green-100 dark:bg-green-900 text-green-700 dark:text-green-300' : sub.status === 'cancel' ? 'bg-red-100 dark:bg-red-900 text-red-700 dark:text-red-300' : 'bg-yellow-100 dark:bg-yellow-900 text-yellow-700 dark:text-yellow-300'}`}>
-                      {sub.status}
-                    </span>
+                    <StatusBadge status={sub.status} />
                     <button onClick={() => subForm.openModal(sub)} className="p-2 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950 rounded">
                       <Edit2 className="w-5 h-5" />
                     </button>
@@ -154,7 +208,85 @@ export default function Accounts() {
           </div>
         </Card>
 
-        <Card title={t('accounts.cloudServices')} action={<Button onClick={() => cloudForm.openModal()}>{t('common.add')}</Button>}>
+        <ServiceAccountsCard
+          title={t('accounts.memberships')}
+          description={t('accounts.membershipsDescription')}
+          emptyText={t('accounts.noMembership')}
+          addTitle={t('accounts.addMembership')}
+          editTitle={t('accounts.editMembership')}
+          addedMessage={t('accounts.membershipAdded')}
+          updatedMessage={t('accounts.membershipUpdated')}
+          items={plan.accounts.memberships}
+          onSave={saveList('memberships')}
+          fields={[
+            { key: 'name', label: t('accounts.fields.name'), placeholder: t('accounts.fields.membershipNamePlaceholder') },
+            { key: 'type', label: t('accounts.fields.type'), placeholder: t('accounts.fields.membershipTypePlaceholder') },
+            { key: 'memberNumber', label: t('accounts.fields.memberNumber') },
+            { key: 'pointsBalance', label: t('accounts.fields.pointsBalance'), placeholder: t('accounts.fields.pointsBalancePlaceholder') },
+            { key: 'expirationDate', label: t('accounts.fields.expiresOrRenews'), kind: 'date' },
+            { key: 'contactInfo', label: t('accounts.fields.contactInfo'), placeholder: t('accounts.fields.contactInfoPlaceholder') },
+            { key: 'fee', label: t('accounts.fields.fee'), placeholder: t('accounts.fields.feePlaceholder') },
+            { key: 'paymentMethod', label: t('accounts.fields.paymentMethod'), placeholder: t('accounts.fields.paymentMethodPlaceholder') },
+            { key: 'autoPayEnabled', label: t('accounts.fields.autoPayEnabled'), kind: 'checkbox' },
+          ]}
+        />
+
+        <Card title={t('accounts.socialMedia')} action={<Button aria-label={t('accounts.addSocialMedia')} onClick={() => socialForm.openModal()}>{t('common.add')}</Button>}>
+          <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
+            {t('accounts.socialMediaDescription')}
+          </p>
+          <div className="space-y-3">
+            {plan.accounts.socialMedia.length === 0 ? (
+              <p className="text-gray-500 dark:text-gray-400 text-sm italic">{t('accounts.noSocialMedia')}</p>
+            ) : (
+              plan.accounts.socialMedia.map(social => (
+                <div key={social.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
+                  <div className="flex-1">
+                    <div className="font-medium text-gray-900 dark:text-gray-100 flex items-center gap-2 flex-wrap">
+                      {social.platform}
+                      <SensitivityBadge sensitivity={social.sensitivity} />
+                    </div>
+                    <div className="text-sm text-gray-600 dark:text-gray-400">@{social.username}</div>
+                    <DetailRow
+                      label={t('accounts.fields.disposition')}
+                      value={social.disposition === 'keep' ? t('accounts.fields.dispositionKeep') : social.disposition === 'close' ? t('accounts.fields.dispositionClose') : social.disposition === 'export_first' ? t('accounts.fields.dispositionExport') : t('accounts.fields.dispositionMemorialize')}
+                    />
+                    <DetailRow label={t('accounts.fields.exportInstructions')} value={social.exportInstructions} />
+                    <DetailRow label={t('contacts.notes')} value={social.notes} />
+                  </div>
+                  <div className="flex gap-2">
+                    <button onClick={() => socialForm.openModal(social)} className="p-2 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950 rounded">
+                      <Edit2 className="w-5 h-5" />
+                    </button>
+                    <button onClick={() => handleDelete('social', social.id)} className="p-2 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950 rounded">
+                      <Trash2 className="w-5 h-5" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </Card>
+
+        <ServiceAccountsCard
+          title={t('accounts.onlineAccounts')}
+          description={t('accounts.onlineAccountsDescription')}
+          emptyText={t('accounts.noOnlineAccount')}
+          addTitle={t('accounts.addOnlineAccount')}
+          editTitle={t('accounts.editOnlineAccount')}
+          addedMessage={t('accounts.onlineAccountAdded')}
+          updatedMessage={t('accounts.onlineAccountUpdated')}
+          items={plan.accounts.onlineAccounts}
+          onSave={saveList('onlineAccounts')}
+          fields={[
+            { key: 'name', label: t('accounts.fields.name'), placeholder: t('accounts.fields.onlineNamePlaceholder') },
+            { key: 'type', label: t('accounts.fields.type'), placeholder: t('accounts.fields.onlineTypePlaceholder') },
+            { key: 'website', label: t('accounts.fields.website'), placeholder: t('accounts.fields.websitePlaceholder') },
+            { key: 'username', label: t('accounts.fields.accountUsername'), placeholder: t('accounts.fields.accountUsernamePlaceholder') },
+          ]}
+        />
+
+        <Card title={t('accounts.cloudServices')} action={<Button aria-label={t('accounts.addCloudService')} onClick={() => cloudForm.openModal()}>{t('common.add')}</Button>}>
           <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">{t('accounts.cloudServicesDescription')}</p>
           <div className="space-y-3">
             {plan.accounts.cloudServices.length === 0 ? (
@@ -169,12 +301,11 @@ export default function Accounts() {
                       <SensitivityBadge sensitivity={cloud.sensitivity} />
                     </div>
                     <div className="text-sm text-gray-600 dark:text-gray-400">{cloud.provider}</div>
+                    <DetailRow label={t('accounts.fields.autoPayEnabled')} value={cloud.autoPayEnabled ? t('common.yes') : undefined} />
                     <DetailRow label={t('contacts.notes')} value={cloud.notes} />
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className={`px-2 py-1 text-xs rounded ${cloud.status === 'keep' ? 'bg-green-100 dark:bg-green-900 text-green-700 dark:text-green-300' : cloud.status === 'cancel' ? 'bg-red-100 dark:bg-red-900 text-red-700 dark:text-red-300' : 'bg-yellow-100 dark:bg-yellow-900 text-yellow-700 dark:text-yellow-300'}`}>
-                      {cloud.status}
-                    </span>
+                    <StatusBadge status={cloud.status} />
                     <button onClick={() => cloudForm.openModal(cloud)} className="p-2 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950 rounded">
                       <Edit2 className="w-5 h-5" />
                     </button>
@@ -188,7 +319,12 @@ export default function Accounts() {
           </div>
         </Card>
 
-        <Card title={t('accounts.domains')} action={<Button onClick={() => domainForm.openModal()}>{t('common.add')}</Button>}>
+        <Card title={t('accounts.websites')}>
+          <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">{t('accounts.websitesDescription')}</p>
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="font-medium text-gray-900 dark:text-gray-100">{t('accounts.domains')}</h3>
+            <Button aria-label={t('accounts.addDomain')} onClick={() => domainForm.openModal()}>{t('common.add')}</Button>
+          </div>
           <div className="space-y-3">
             {plan.accounts.domains.length === 0 ? (
               <p className="text-gray-500 dark:text-gray-400 text-sm italic">{t('accounts.noDomains')}</p>
@@ -216,9 +352,10 @@ export default function Accounts() {
               ))
             )}
           </div>
-        </Card>
-
-        <Card title={t('accounts.hosting')} action={<Button onClick={() => hostingForm.openModal()}>{t('common.add')}</Button>}>
+          <div className="flex items-center justify-between mt-6 mb-3">
+            <h3 className="font-medium text-gray-900 dark:text-gray-100">{t('accounts.hosting')}</h3>
+            <Button aria-label={t('accounts.addHosting')} onClick={() => hostingForm.openModal()}>{t('common.add')}</Button>
+          </div>
           <div className="space-y-3">
             {plan.accounts.hosting.length === 0 ? (
               <p className="text-gray-500 dark:text-gray-400 text-sm italic">{t('accounts.noHosting')}</p>
@@ -248,42 +385,6 @@ export default function Accounts() {
           </div>
         </Card>
 
-        <Card title={t('accounts.socialMedia')} action={<Button onClick={() => socialForm.openModal()}>{t('common.add')}</Button>}>
-          <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
-            {t('accounts.socialMediaDescription')}
-          </p>
-          <div className="space-y-3">
-            {plan.accounts.socialMedia.length === 0 ? (
-              <p className="text-gray-500 dark:text-gray-400 text-sm italic">{t('accounts.noSocialMedia')}</p>
-            ) : (
-              plan.accounts.socialMedia.map(social => (
-                <div key={social.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
-                  <div className="flex-1">
-                    <div className="font-medium text-gray-900 dark:text-gray-100 flex items-center gap-2 flex-wrap">
-                      {social.platform}
-                      <SensitivityBadge sensitivity={social.sensitivity} />
-                    </div>
-                    <div className="text-sm text-gray-600 dark:text-gray-400">@{social.username}</div>
-                    <DetailRow
-                      label={t('accounts.fields.disposition')}
-                      value={social.disposition === 'keep' ? t('accounts.fields.dispositionKeep') : social.disposition === 'close' ? t('accounts.fields.dispositionClose') : social.disposition === 'export_first' ? t('accounts.fields.dispositionExport') : t('accounts.fields.dispositionMemorialize')}
-                    />
-                    <DetailRow label={t('contacts.notes')} value={social.notes} />
-                  </div>
-                  <div className="flex gap-2">
-                    <button onClick={() => socialForm.openModal(social)} className="p-2 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950 rounded">
-                      <Edit2 className="w-5 h-5" />
-                    </button>
-                    <button onClick={() => handleDelete('social', social.id)} className="p-2 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950 rounded">
-                      <Trash2 className="w-5 h-5" />
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </Card>
-
         <Modal isOpen={subForm.isModalOpen} onClose={subForm.closeModal} title={subForm.editingItem ? t('accounts.editSubscription') : t('accounts.addSubscription')} footer={<><Button variant="secondary" onClick={subForm.closeModal}>{t('common.cancel')}</Button><Button onClick={handleSaveSubscription} disabled={!subForm.formData.name?.trim()}>{t('common.save')}</Button></>}>
           <div className="space-y-4">
             <Input label={t('accounts.fields.name')} value={subForm.formData.name || ''} onChange={(e) => subForm.updateField('name', e.target.value)} required />
@@ -295,6 +396,7 @@ export default function Accounts() {
             </label>
             <Input label={t('accounts.fields.contractEndDate')} type="date" value={subForm.formData.contractEndDate || ''} onChange={(e) => subForm.updateField('contractEndDate', e.target.value)} />
             <Input label={t('accounts.fields.cancellationNoticeDays')} type="number" value={subForm.formData.cancellationNoticeDays?.toString() || ''} onChange={(e) => subForm.updateField('cancellationNoticeDays', parseInt(e.target.value) || 0)} placeholder={t('accounts.fields.cancellationNoticeDaysPlaceholder')} />
+            <Input label={t('accounts.fields.monthlyFee')} value={subForm.formData.monthlyFee || ''} onChange={(e) => subForm.updateField('monthlyFee', e.target.value)} placeholder={t('accounts.fields.monthlyFeePlaceholder')} />
             <Input label={t('accounts.fields.paymentMethod')} value={subForm.formData.paymentMethod || ''} onChange={(e) => subForm.updateField('paymentMethod', e.target.value)} placeholder={t('accounts.fields.paymentMethodPlaceholder')} />
             <TextArea label={t('contacts.notes')} value={subForm.formData.notes || ''} onChange={(e) => subForm.updateField('notes', e.target.value)} />
             <SensitivitySelect value={subForm.formData.sensitivity || 'normal'} onChange={(value) => subForm.updateField('sensitivity', value)} />

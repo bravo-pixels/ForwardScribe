@@ -15,6 +15,7 @@ import {
   buildAttachmentsZip,
 } from '~/lib/attachments';
 import { base64ToBytes } from '~/lib/crypto';
+import { generateDemoData } from '~/lib/demo-data';
 import type { Document } from '~/types';
 
 vi.mock('@tauri-apps/plugin-dialog', () => ({ save: vi.fn() }));
@@ -259,5 +260,31 @@ describe('attached files export', () => {
   it('fails rather than leave out a file it cannot read', async () => {
     const broken = { ...file('broken.pdf'), data: '%%%' };
     await expect(unzip([makeDoc({ title: 'Doc', attachments: [broken] })])).rejects.toThrow();
+  });
+});
+
+describe('demo binder attachments', () => {
+  const { documents } = generateDemoData();
+  const attachments = documents.flatMap(doc => doc.attachments ?? []);
+
+  it('holds a real PDF and a real PNG that the app can preview, with their true sizes', async () => {
+    const contents = await Promise.all(attachments.map(a => base64ToBytes(a.data)));
+    expect(attachments.map((a, i) => [a.mimeType, a.size === contents[i].length])).toEqual([
+      ['image/png', true],
+      ['application/pdf', true],
+    ]);
+    expect([...contents[0].slice(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+    expect(strFromU8(contents[1].slice(0, 5))).toBe('%PDF-');
+    expect(attachments.every(isPreviewableAttachment)).toBe(true);
+    expect(attachments.every(a => a.filename.startsWith('EXAMPLE'))).toBe(true);
+  });
+
+  it('exports one file by default and both when high-sensitivity documents are included', async () => {
+    const names = async (includeHigh: boolean) =>
+      Object.keys(unzipSync(await buildAttachmentsZip(selectAttachments(documents, includeHigh)))).join('\n');
+    expect(selectAttachments(documents, false)).toMatchObject({ fileCount: 1, leftOutFiles: 1 });
+    expect(await names(false)).toContain('EXAMPLE insurance summary.pdf');
+    expect(await names(false)).not.toContain('birth certificate');
+    expect(await names(true)).toContain('EXAMPLE birth certificate scan.png');
   });
 });

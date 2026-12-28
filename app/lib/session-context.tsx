@@ -233,6 +233,10 @@ export function createEmptyPlan(title: string, isEncrypted: boolean): Plan {
       iotDevices: [],
     },
     accounts: {
+      phoneInternet: [],
+      householdServices: [],
+      memberships: [],
+      onlineAccounts: [],
       subscriptions: [],
       cloudServices: [],
       domains: [],
@@ -363,6 +367,10 @@ export function ensurePlanStructure(plan: Plan): Plan {
     accounts: {
       ...defaults.accounts,
       ...plan.accounts,
+      phoneInternet: (plan.accounts?.phoneInternet || defaults.accounts.phoneInternet).map(withDefaultSensitivity),
+      householdServices: (plan.accounts?.householdServices || defaults.accounts.householdServices).map(withDefaultSensitivity),
+      memberships: (plan.accounts?.memberships || defaults.accounts.memberships).map(withDefaultSensitivity),
+      onlineAccounts: (plan.accounts?.onlineAccounts || defaults.accounts.onlineAccounts).map(withDefaultSensitivity),
       subscriptions: (plan.accounts?.subscriptions || defaults.accounts.subscriptions).map(withDefaultSensitivity),
       cloudServices: (plan.accounts?.cloudServices || defaults.accounts.cloudServices).map(withDefaultSensitivity),
       domains: (plan.accounts?.domains || defaults.accounts.domains).map(withDefaultSensitivity),

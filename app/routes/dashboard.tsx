@@ -119,7 +119,7 @@ export default function Dashboard() {
                   </div>
                   <div className="flex-1 pt-0.5">
                     <div className="font-medium text-gray-900 dark:text-gray-100">{item.title}</div>
-                    <div className="text-sm text-gray-600 dark:text-gray-400 mt-1">{item.description}</div>
+                    <div className="text-sm text-gray-600 dark:text-gray-400 mt-1 whitespace-pre-line">{item.description}</div>
                   </div>
                 </li>
               ))}
@@ -153,6 +153,15 @@ export default function Dashboard() {
 }
 
 function calculateCompleteness(plan: any, t: any) {
+  const accountsCount = plan.accounts.phoneInternet.length +
+                        plan.accounts.householdServices.length +
+                        plan.accounts.subscriptions.length +
+                        plan.accounts.memberships.length +
+                        plan.accounts.socialMedia.length +
+                        plan.accounts.onlineAccounts.length +
+                        plan.accounts.cloudServices.length +
+                        plan.accounts.domains.length +
+                        plan.accounts.hosting.length;
   const sections = [
     { name: t('dashboard.sections.contacts'), count: plan.contacts.length, complete: plan.contacts.length > 0 },
     { name: t('dashboard.sections.notificationPlan'), count: plan.notificationPlan.orderedContactIds.length, complete: plan.notificationPlan.orderedContactIds.length > 0 },
@@ -166,12 +175,8 @@ function calculateCompleteness(plan: any, t: any) {
     },
     {
       name: t('dashboard.sections.accounts'),
-      count: plan.accounts.subscriptions.length +
-             plan.accounts.cloudServices.length +
-             plan.accounts.domains.length +
-             plan.accounts.hosting.length +
-             (plan.accounts.socialMedia?.length || 0),
-      complete: (plan.accounts.subscriptions.length + plan.accounts.cloudServices.length) > 0
+      count: accountsCount,
+      complete: accountsCount > 0
     },
     { name: t('dashboard.sections.documents'), count: plan.documents.length, complete: plan.documents.length > 0 },
     { name: t('dashboard.sections.willTestaments'), count: plan.willTestaments.assets.length + (plan.willTestaments.executor ? 1 : 0), complete: plan.willTestaments.executor || plan.willTestaments.assets.length > 0 },
@@ -270,6 +275,14 @@ function getFirst24HoursChecklist(plan: any, t: any) {
     checklist.push({
       title: t('dashboard.checklist.locatePasswordManager'),
       description: plan.access.passwordManagerNotes,
+    });
+  }
+
+  const keepForNow = plan.accounts.phoneInternet.filter((p: any) => p.beforeCancelling?.trim());
+  if (keepForNow.length > 0) {
+    checklist.push({
+      title: t('dashboard.checklist.keepPhone'),
+      description: keepForNow.map((p: any) => `${p.provider}: ${p.beforeCancelling.trim()}`).join('\n'),
     });
   }
 

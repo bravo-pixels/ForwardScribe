@@ -2,6 +2,10 @@ export type SensitivityLevel = 'normal' | 'high';
 
 export type AccountStatus = 'keep' | 'cancel' | 'review';
 
+// Used by the account groups added after 1.4.0. The older groups keep AccountStatus, because
+// 1.4.0 has no label for 'transfer' and would leave the status out of its PDF.
+export type ServiceStatus = AccountStatus | 'transfer';
+
 export type LocationType = 'physical' | 'digital' | 'both';
 
 export type SocialMediaDisposition = 'keep' | 'close' | 'export_first' | 'memorialize';
@@ -140,7 +144,70 @@ export interface HostingAccount {
   sensitivity?: SensitivityLevel;
 }
 
+export interface PhoneInternetAccount {
+  id: string;
+  provider: string;
+  type: string;
+  phoneNumber: string;
+  accountNumber: string;
+  contactInfo: string;
+  status: ServiceStatus;
+  // What has to happen first, e.g. moving the accounts that text login codes to this number.
+  beforeCancelling: string;
+  monthlyFee: string;
+  paymentMethod: string;
+  autoPayEnabled?: boolean;
+  notes: string;
+  sensitivity?: SensitivityLevel;
+}
+
+export interface HouseholdService {
+  id: string;
+  provider: string;
+  type: string;
+  accountNumber: string;
+  contactInfo: string;
+  serviceAddress: string;
+  status: ServiceStatus;
+  monthlyFee: string;
+  paymentMethod: string;
+  autoPayEnabled?: boolean;
+  notes: string;
+  sensitivity?: SensitivityLevel;
+}
+
+export interface Membership {
+  id: string;
+  name: string;
+  type: string;
+  memberNumber: string;
+  pointsBalance: string;
+  expirationDate: string;
+  contactInfo: string;
+  status: ServiceStatus;
+  fee: string;
+  paymentMethod: string;
+  autoPayEnabled?: boolean;
+  notes: string;
+  sensitivity?: SensitivityLevel;
+}
+
+export interface OnlineAccount {
+  id: string;
+  name: string;
+  type: string;
+  website: string;
+  username: string;
+  status: ServiceStatus;
+  notes: string;
+  sensitivity?: SensitivityLevel;
+}
+
 export interface AccountsInfo {
+  phoneInternet: PhoneInternetAccount[];
+  householdServices: HouseholdService[];
+  memberships: Membership[];
+  onlineAccounts: OnlineAccount[];
   subscriptions: Subscription[];
   cloudServices: CloudService[];
   domains: Domain[];

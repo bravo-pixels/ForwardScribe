@@ -1,5 +1,5 @@
 import type jsPDF from 'jspdf';
-import type { AccountStatus, LocationType, Plan, SensitivityLevel, SocialMediaDisposition } from '~/types';
+import type { LocationType, Plan, SensitivityLevel, ServiceStatus, SocialMediaDisposition } from '~/types';
 import { localDateStamp } from './local-date';
 import { createDocument, loadPdfFonts, toPrintable, type PdfFonts } from './pdf-fonts';
 import { saveFileAs } from './save-file';
@@ -28,7 +28,7 @@ export type ExportSection = typeof EXPORT_SECTIONS[number];
 // PDF. A section missing from the map (or false) keeps it excluded — the default.
 export type HighSensitivityInclusions = Partial<Record<ExportSection, boolean>>;
 
-const STATUS_LABELS: Record<AccountStatus, string> = { keep: 'Keep', cancel: 'Cancel', review: 'Review' };
+const STATUS_LABELS: Record<ServiceStatus, string> = { keep: 'Keep', cancel: 'Cancel', transfer: 'Transfer', review: 'Review' };
 const DISPOSITION_LABELS: Record<SocialMediaDisposition, string> = {
   keep: 'Keep',
   close: 'Close',
@@ -281,6 +281,29 @@ export function buildPDF(
 
   section('Accounts', () => {
     const accounts = plan.accounts;
+    list('accounts', 'Phone & Internet:', accounts.phoneInternet, phone => {
+      entry(phone.type ? `${phone.provider} (${phone.type})` : phone.provider);
+      detail('Status', STATUS_LABELS[phone.status]);
+      detail('Before cancelling', phone.beforeCancelling);
+      detail('Phone number', phone.phoneNumber);
+      detail('Account number', phone.accountNumber);
+      detail('Contact', phone.contactInfo);
+      detail('Monthly fee', phone.monthlyFee);
+      detail('Payment method', phone.paymentMethod);
+      detail('Auto-pay', yes(phone.autoPayEnabled));
+      detail('Notes', phone.notes);
+    });
+    list('accounts', 'Utilities & Household Services:', accounts.householdServices, service => {
+      entry(service.type ? `${service.provider} (${service.type})` : service.provider);
+      detail('Status', STATUS_LABELS[service.status]);
+      detail('Account number', service.accountNumber);
+      detail('Contact', service.contactInfo);
+      detail('Service address', service.serviceAddress);
+      detail('Typical monthly cost', service.monthlyFee);
+      detail('Payment method', service.paymentMethod);
+      detail('Auto-pay', yes(service.autoPayEnabled));
+      detail('Notes', service.notes);
+    });
     list('accounts', 'Subscriptions:', accounts.subscriptions, sub => {
       entry(sub.type ? `${sub.name} (${sub.type})` : sub.name);
       detail('Status', STATUS_LABELS[sub.status]);
@@ -298,12 +321,31 @@ export function buildPDF(
       detail('Auto-pay', yes(cloud.autoPayEnabled));
       detail('Notes', cloud.notes);
     });
+    list('accounts', 'Memberships & Rewards:', accounts.memberships, membership => {
+      entry(membership.type ? `${membership.name} (${membership.type})` : membership.name);
+      detail('Status', STATUS_LABELS[membership.status]);
+      detail('Member number', membership.memberNumber);
+      detail('Points or miles', membership.pointsBalance);
+      detail('Expires or renews', membership.expirationDate);
+      detail('Contact', membership.contactInfo);
+      detail('Dues or fee', membership.fee);
+      detail('Payment method', membership.paymentMethod);
+      detail('Auto-pay', yes(membership.autoPayEnabled));
+      detail('Notes', membership.notes);
+    });
     list('accounts', 'Social Media Accounts:', accounts.socialMedia, social => {
       entry(`${social.platform}: ${social.username}`);
       detail('Wishes', DISPOSITION_LABELS[social.disposition]);
       detail('Status', social.status && STATUS_LABELS[social.status]);
       detail('Export instructions', social.exportInstructions);
       detail('Notes', social.notes);
+    });
+    list('accounts', 'Other Online Accounts:', accounts.onlineAccounts, account => {
+      entry(account.type ? `${account.name} (${account.type})` : account.name);
+      detail('Status', STATUS_LABELS[account.status]);
+      detail('Website', account.website);
+      detail('Username', account.username);
+      detail('Notes', account.notes);
     });
     list('accounts', 'Domains:', accounts.domains, domain => {
       entry(domain.registrar ? `${domain.name} (${domain.registrar})` : domain.name);
@@ -589,7 +631,8 @@ export function countHighSensitivity(plan: Plan): Record<ExportSection, number> 
       + countHighField(access.passwordManagerNotes, access.passwordManagerNotesSensitivity)
       + countHighField(access.twoFANotes, access.twoFANotesSensitivity),
     accounts: countHigh(accounts.subscriptions) + countHigh(accounts.cloudServices) + countHigh(accounts.socialMedia)
-      + countHigh(accounts.domains) + countHigh(accounts.hosting),
+      + countHigh(accounts.domains) + countHigh(accounts.hosting) + countHigh(accounts.phoneInternet)
+      + countHigh(accounts.householdServices) + countHigh(accounts.memberships) + countHigh(accounts.onlineAccounts),
     documents: countHigh(plan.documents),
     willTestaments: countHigh(will.estateContacts) + countHigh(will.assets)
       + countHighField(will.funeralPreferences, will.funeralPreferencesSensitivity)
@@ -660,6 +703,14 @@ function getFirst24HoursChecklist(plan: Plan, includeHigh: (section: ExportSecti
     checklist.push({
       title: 'Locate Password Manager',
       description: plan.access.passwordManagerNotes,
+    });
+  }
+
+  const keepForNow = visible('accounts', plan.accounts.phoneInternet).filter(p => p.beforeCancelling?.trim());
+  if (keepForNow.length > 0) {
+    checklist.push({
+      title: "Don't Cancel Phone or Internet Yet",
+      description: keepForNow.map(p => `${p.provider}: ${p.beforeCancelling.trim()}`).join('\n'),
     });
   }
 

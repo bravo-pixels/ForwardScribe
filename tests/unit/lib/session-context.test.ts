@@ -87,6 +87,10 @@ function planWithArraySensitivity(sensitivity: SensitivityLevel | undefined): Pl
     },
     accounts: {
       ...base.accounts,
+      phoneInternet: [item('phoneInternet')] as unknown as Plan['accounts']['phoneInternet'],
+      householdServices: [item('householdServices')] as unknown as Plan['accounts']['householdServices'],
+      memberships: [item('memberships')] as unknown as Plan['accounts']['memberships'],
+      onlineAccounts: [item('onlineAccounts')] as unknown as Plan['accounts']['onlineAccounts'],
       subscriptions: [item('sub')] as unknown as Plan['accounts']['subscriptions'],
       cloudServices: [item('cloud')] as unknown as Plan['accounts']['cloudServices'],
       domains: [item('domain')] as unknown as Plan['accounts']['domains'],
@@ -143,6 +147,10 @@ const ARRAY_PATHS: [string, (p: Plan) => SensitivityLevel | undefined][] = [
   ['access.devices', (p) => p.access.devices[0].sensitivity],
   ['access.networkInfrastructure', (p) => p.access.networkInfrastructure[0].sensitivity],
   ['access.iotDevices', (p) => p.access.iotDevices[0].sensitivity],
+  ['accounts.phoneInternet', (p) => p.accounts.phoneInternet[0].sensitivity],
+  ['accounts.householdServices', (p) => p.accounts.householdServices[0].sensitivity],
+  ['accounts.memberships', (p) => p.accounts.memberships[0].sensitivity],
+  ['accounts.onlineAccounts', (p) => p.accounts.onlineAccounts[0].sensitivity],
   ['accounts.subscriptions', (p) => p.accounts.subscriptions[0].sensitivity],
   ['accounts.cloudServices', (p) => p.accounts.cloudServices[0].sensitivity],
   ['accounts.domains', (p) => p.accounts.domains[0].sensitivity],
@@ -305,6 +313,21 @@ describe('ensurePlanStructure sensitivity backfill (standalone free-text fields)
   });
 });
 
+describe('vaults saved before the household account groups existed', () => {
+  it('gets empty lists for the new groups and keeps the old ones', () => {
+    const old = planWithArraySensitivity('normal');
+    for (const key of ['phoneInternet', 'householdServices', 'memberships', 'onlineAccounts'] as const) {
+      delete (old.accounts as Partial<Plan['accounts']>)[key];
+    }
+    const result = ensurePlanStructure(old);
+    expect(result.accounts.phoneInternet).toEqual([]);
+    expect(result.accounts.householdServices).toEqual([]);
+    expect(result.accounts.memberships).toEqual([]);
+    expect(result.accounts.onlineAccounts).toEqual([]);
+    expect(result.accounts.subscriptions).toHaveLength(1);
+  });
+});
+
 describe('createDemoPlan regression: demo data must not bypass sensitivity backfill', () => {
   it('every array-item entry in demo data resolves to a defined sensitivity after ensurePlanStructure, not undefined', () => {
     // demo-data.ts deliberately never sets `sensitivity` on the 34 array-item types
@@ -320,6 +343,10 @@ describe('createDemoPlan regression: demo data must not bypass sensitivity backf
       ...result.access.devices,
       ...result.access.networkInfrastructure,
       ...result.access.iotDevices,
+      ...result.accounts.phoneInternet,
+      ...result.accounts.householdServices,
+      ...result.accounts.memberships,
+      ...result.accounts.onlineAccounts,
       ...result.accounts.subscriptions,
       ...result.accounts.cloudServices,
       ...result.accounts.domains,

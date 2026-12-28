@@ -963,7 +963,23 @@ This is the sub-phase that makes the catastrophic-failure-fallback PDF actually 
 - **Native check on 2026-12-22 (human, test build):** a PDF, an image and a PDF with an accented filename exported to a ZIP that Finder opened, and all three files opened. Canceling, including the High Sensitivity document, the PDF and the audit log entries were also right. A binder at the 100 MB limit wasn't tried natively.
 - **Signed build, 2026-12-22:** 1.4.0 was built, signed and notarized from `c21b26e`. The human installed it on both Macs that share the real vault: here with `install-local.sh`, and on the second Mac from the DMG sent by AirDrop. The checks passed on both. The rest of the list in `DEPLOYMENT.md`, such as resolving a conflict, wasn't repeated, because that code hasn't changed since 1.3.1.
 
-## Phase 13 — Windows and Linux (after 1.4.0)
+## Release 1.5.0 — household accounts (after 1.4.0)
+
+**Status:** ✅ Done, released on 2026-12-28 as public release `1.5.0`. Built the same day at the human's request. The human checked it in a native test build the same day and reported that it all works. The signed build passed too.
+
+**Why:** Accounts leaned toward hosting and cloud services, and had no place for the accounts most households have. Financial covers what someone owns, owes or is insured for. Accounts covers services that keep running until someone keeps, transfers or cancels them.
+
+- **Four new groups in `accounts`:** `phoneInternet` (with a "Before Cancelling" field, because login codes are texted to the phone), `householdServices`, `memberships` and `onlineAccounts`. All four use `ServiceAccountsCard.tsx`, where one field list drives both the form and the details shown, so nothing can be entered but not shown.
+- **In the PDF (approved by the human, 2026-12-28):** all four print in the Accounts section, under the usual High Sensitivity rules. The First 24 Hours checklist, in the PDF and on the dashboard, gained "Don't Cancel Phone or Internet Yet", which lists each "Before Cancelling" note (also approved by the human). A High Sensitivity entry stays out of the PDF's checklist unless Accounts is included.
+- **Transfer is a status in the new groups only.** 1.4.0 has no label for it, so on an existing subscription its PDF would leave the status out.
+- **Older versions:** 1.4.0 keeps the new entries when it opens, edits and saves a vault (checked against its code), but doesn't show or print them. Update every computer that shares the vault.
+- **Domains and Hosting** share one "Websites & Domains" card. Their stored data is unchanged.
+- **Demo data** now has two tiny attached files marked EXAMPLE (`demo-attachments.ts`): a PDF on a normal document and an image on a High Sensitivity one, so Export Attached Files can be tried from the demo.
+- **Fixed:** a subscription's monthly fee had no form field; billing details and export instructions were hidden until an entry was edited; the dashboard marked Accounts complete only for subscriptions or cloud services.
+- **Also fixed, found while testing natively:** Load Demo Data didn't compare the passphrase with its confirmation, so a typo locked the demo binder. Create Binder always did.
+- **Signed build, 2026-12-28:** 1.5.0 was built, signed and notarized from `961033b`. The human installed it on both Macs that share the real vault, here with `install-local.sh` and on the second Mac from the DMG, and reported that both pass. DMG SHA-256: `f5f9815cba49365b8abdb87a1f86b74f05476ee2db8f0c188fd285cd42874528`.
+
+## Phase 13 — Windows and Linux (after 1.5.0)
 
 Not started. Unsigned builds for now (the install guide explains Windows SmartScreen), built on GitHub Actions; the Mac build and notarization stay on the human's Mac. Needs per-OS sync-folder detection in `providers.rs`, cross-platform folder opening (today `/usr/bin/open`), Mac-specific wording in `en.json` and the install guide made per-platform, conflict-file and `rejected/` behavior tested on each OS, and bundle targets added.
 

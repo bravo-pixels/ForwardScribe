@@ -192,12 +192,37 @@ export default function Help() {
             <h3 className="font-semibold text-gray-900 dark:text-gray-100 mb-2">{t('help.sections.accounts.typesTitle')}</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
+                <p className="font-medium text-gray-900 dark:text-gray-100">{t('help.sections.accounts.phoneTitle')}</p>
+                <ul className="text-sm text-gray-600 dark:text-gray-400 list-disc list-inside ml-2">
+                  <li>{t('help.sections.accounts.phone1')}</li>
+                  <li>{t('help.sections.accounts.phone2')}</li>
+                  <li>{t('help.sections.accounts.phone3')}</li>
+                </ul>
+              </div>
+              <div>
+                <p className="font-medium text-gray-900 dark:text-gray-100">{t('help.sections.accounts.householdTitle')}</p>
+                <ul className="text-sm text-gray-600 dark:text-gray-400 list-disc list-inside ml-2">
+                  <li>{t('help.sections.accounts.household1')}</li>
+                  <li>{t('help.sections.accounts.household2')}</li>
+                  <li>{t('help.sections.accounts.household3')}</li>
+                  <li>{t('help.sections.accounts.household4')}</li>
+                </ul>
+              </div>
+              <div>
                 <p className="font-medium text-gray-900 dark:text-gray-100">{t('help.sections.accounts.subscriptionsTitle')}</p>
                 <ul className="text-sm text-gray-600 dark:text-gray-400 list-disc list-inside ml-2">
                   <li>{t('help.sections.accounts.subscriptions1')}</li>
                   <li>{t('help.sections.accounts.subscriptions2')}</li>
                   <li>{t('help.sections.accounts.subscriptions3')}</li>
                   <li>{t('help.sections.accounts.subscriptions4')}</li>
+                </ul>
+              </div>
+              <div>
+                <p className="font-medium text-gray-900 dark:text-gray-100">{t('help.sections.accounts.membershipsTitle')}</p>
+                <ul className="text-sm text-gray-600 dark:text-gray-400 list-disc list-inside ml-2">
+                  <li>{t('help.sections.accounts.memberships1')}</li>
+                  <li>{t('help.sections.accounts.memberships2')}</li>
+                  <li>{t('help.sections.accounts.memberships3')}</li>
                 </ul>
               </div>
               <div>

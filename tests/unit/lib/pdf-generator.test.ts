@@ -74,6 +74,42 @@ describe('PDF curation filters retired (Phase 11 decision 5)', () => {
   });
 });
 
+describe('PDF First 24 Hours: phone and internet warning', () => {
+  const TITLE = "Don't Cancel Phone or Internet Yet";
+  // Everything before the first section, which is where the checklist prints.
+  const checklistText = (...args: Parameters<typeof buildPDF>) => {
+    const text = pdfText(buildPDF(...args));
+    return text.slice(0, text.indexOf('Contacts'));
+  };
+  const planWithPhones = () => {
+    const plan = createEmptyPlan('Test', false);
+    plan.accounts.phoneInternet = [
+      { id: 'p1', provider: 'Test Mobile', type: '', phoneNumber: '', accountNumber: '', contactInfo: '', status: 'transfer', beforeCancelling: 'Move bank codes first', monthlyFee: '', paymentMethod: '', notes: '', sensitivity: 'normal' },
+      { id: 'p2', provider: 'Secret Mobile', type: '', phoneNumber: '', accountNumber: '', contactInfo: '', status: 'transfer', beforeCancelling: 'Hidden reason', monthlyFee: '', paymentMethod: '', notes: '', sensitivity: 'high' },
+      { id: 'p3', provider: 'Plain Internet', type: '', phoneNumber: '', accountNumber: '', contactInfo: '', status: 'transfer', beforeCancelling: '  ', monthlyFee: '', paymentMethod: '', notes: '', sensitivity: 'normal' },
+    ];
+    return plan;
+  };
+
+  it('lists each note, leaving out high-sensitivity entries and entries without a note', () => {
+    const text = checklistText(planWithPhones());
+    expect(text).toContain(TITLE);
+    expect(text).toContain('Test Mobile: Move bank codes first');
+    expect(text).not.toContain('Secret Mobile');
+    expect(text).not.toContain('Plain Internet');
+  });
+
+  it('includes a high-sensitivity note when Accounts is included', () => {
+    expect(checklistText(planWithPhones(), { accounts: true })).toContain('Secret Mobile: Hidden reason');
+  });
+
+  it('is absent when no visible entry has a note', () => {
+    const plan = planWithPhones();
+    plan.accounts.phoneInternet = plan.accounts.phoneInternet.slice(1);
+    expect(checklistText(plan)).not.toContain(TITLE);
+  });
+});
+
 describe('PDF exclusion notices', () => {
   it('says how many list entries a section left out, without printing them', () => {
     const plan = createEmptyPlan('Test', false);

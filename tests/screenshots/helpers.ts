@@ -7,15 +7,15 @@ const PASSPHRASE = 'Maple-Harbor-Lantern-2048';
 // Two providers "detected", so the first-launch screen looks like it does on a typical Mac.
 async function detectSomeProviders(page: Page) {
   await page.addInitScript(() => {
-    const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown) => unknown } }).__TAURI_INTERNALS__;
+    const internals = (window as unknown as { __TAURI_INTERNALS__: { invoke: (cmd: string, args?: unknown, options?: unknown) => unknown } }).__TAURI_INTERNALS__;
     const invoke = internals.invoke;
-    internals.invoke = (cmd, args) =>
+    internals.invoke = (cmd, args, options) =>
       cmd === 'detect_providers'
         ? Promise.resolve([
             { name: 'iCloud Drive', path: '/Users/you/Library/Mobile Documents/com~apple~CloudDocs', note: null },
             { name: 'Dropbox', path: '/Users/you/Library/CloudStorage/Dropbox', note: null },
           ])
-        : invoke(cmd, args);
+        : invoke(cmd, args, options);
   });
 }
 

@@ -231,6 +231,11 @@ export default function Index() {
     setLocalError('');
     clearError();
 
+    if (!skipEncryption && passphrase && passphrase !== confirmPassphrase) {
+      setLocalError(t('welcome.errorPassphraseMismatch'));
+      return;
+    }
+
     const problem = !skipEncryption && passphrase ? findPassphraseProblem(passphrase) : null;
     if (problem) {
       setLocalError(t(`passphrase.${problem}`, { min: MIN_PASSPHRASE_LENGTH }));

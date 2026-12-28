@@ -38,4 +38,24 @@ test.describe('Data Persistence (vault.enc)', () => {
     await page.locator('nav').getByRole('link').filter({ hasText: /Contacts/i }).first().click();
     await expect(page.getByText(contactName)).toBeVisible();
   });
+
+  test('keeps a phone account, with its warning, after reopening the vault', async ({ page }) => {
+    await onboardUser(page, 'PersistentPass123!');
+    const openAccounts = () => page.locator('nav').getByRole('link').filter({ hasText: /Accounts/i }).first().click();
+    await openAccounts();
+    await page.getByRole('button', { name: 'Add Phone or Internet' }).click();
+    await page.getByLabel('Provider', { exact: true }).fill('Test Mobile');
+    await page.getByLabel('Status', { exact: true }).selectOption('transfer');
+    await page.getByLabel('Before Cancelling').fill('Move the bank login codes first');
+    await page.getByRole('button', { name: /^Save$/ }).click();
+    await expect(page.getByText('Test Mobile', { exact: true })).toBeVisible();
+
+    await page.goto('/');
+    await page.locator('input[type="password"]').first().fill('PersistentPass123!');
+    await page.locator('button[type="submit"]').click();
+    await openAccounts();
+    await expect(page.getByText('Test Mobile', { exact: true })).toBeVisible();
+    await expect(page.getByText('Move the bank login codes first')).toBeVisible();
+    await expect(page.getByText('Transfer', { exact: true })).toBeVisible();
+  });
 });

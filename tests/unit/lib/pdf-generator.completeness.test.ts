@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { countHighSensitivity, EXPORT_SECTIONS, type ExportSection, type HighSensitivityInclusions } from '~/lib/pdf-generator';
 import type {
   Plan, SensitivityLevel, Contact, PrimaryEmail, Device, NetworkInfrastructure, IoTDevice, AccessInfo,
-  Subscription, CloudService, SocialMediaAccount, Domain, HostingAccount, AccountsInfo, Document,
+  PhoneInternetAccount, HouseholdService, Membership, OnlineAccount, Subscription, CloudService, SocialMediaAccount, Domain, HostingAccount, AccountsInfo, Document,
   DocumentAttachment, MeetingLocation, EmergencyContact, GrabListItem, EmergencyInfo, EstateContact,
   Asset, Beneficiary, WillTestamentsInfo, BankAccount, Investment, RetirementAccount, InsurancePolicy,
   LoanDebt, CreditCard, SafeDepositBox, FinancialAdvisor, Accountant, ResidualIncome, CryptoCurrency,
@@ -79,6 +79,50 @@ const hosting = (p: Prefix): Required<HostingAccount> => ({
 const social = (p: Prefix): Required<SocialMediaAccount> => ({
   id: `social-${p}`, platform: tok(p, 'social_platform'), username: tok(p, 'social_username'), status: 'keep',
   disposition: 'export_first', exportInstructions: tok(p, 'social_exportInstructions'), notes: tok(p, 'social_notes'), sensitivity: lvl(p),
+});
+
+const phoneInternet = (p: Prefix): Required<PhoneInternetAccount> => ({
+  id: `phone-${p}`, status: 'transfer', sensitivity: lvl(p), autoPayEnabled: true,
+  provider: tok(p, 'phone_provider'),
+  type: tok(p, 'phone_type'),
+  phoneNumber: tok(p, 'phone_phoneNumber'),
+  accountNumber: tok(p, 'phone_accountNumber'),
+  contactInfo: tok(p, 'phone_contactInfo'),
+  beforeCancelling: tok(p, 'phone_beforeCancelling'),
+  monthlyFee: tok(p, 'phone_monthlyFee'),
+  paymentMethod: tok(p, 'phone_paymentMethod'),
+  notes: tok(p, 'phone_notes'),
+});
+const household = (p: Prefix): Required<HouseholdService> => ({
+  id: `household-${p}`, status: 'transfer', sensitivity: lvl(p), autoPayEnabled: true,
+  provider: tok(p, 'household_provider'),
+  type: tok(p, 'household_type'),
+  accountNumber: tok(p, 'household_accountNumber'),
+  contactInfo: tok(p, 'household_contactInfo'),
+  serviceAddress: tok(p, 'household_serviceAddress'),
+  monthlyFee: tok(p, 'household_monthlyFee'),
+  paymentMethod: tok(p, 'household_paymentMethod'),
+  notes: tok(p, 'household_notes'),
+});
+const membership = (p: Prefix): Required<Membership> => ({
+  id: `membership-${p}`, status: 'transfer', sensitivity: lvl(p), autoPayEnabled: true,
+  name: tok(p, 'membership_name'),
+  type: tok(p, 'membership_type'),
+  memberNumber: tok(p, 'membership_memberNumber'),
+  pointsBalance: tok(p, 'membership_pointsBalance'),
+  expirationDate: tok(p, 'membership_expirationDate'),
+  contactInfo: tok(p, 'membership_contactInfo'),
+  fee: tok(p, 'membership_fee'),
+  paymentMethod: tok(p, 'membership_paymentMethod'),
+  notes: tok(p, 'membership_notes'),
+});
+const online = (p: Prefix): Required<OnlineAccount> => ({
+  id: `online-${p}`, status: 'transfer', sensitivity: lvl(p),
+  name: tok(p, 'online_name'),
+  type: tok(p, 'online_type'),
+  website: tok(p, 'online_website'),
+  username: tok(p, 'online_username'),
+  notes: tok(p, 'online_notes'),
 });
 
 const attachment = (p: Prefix): Required<DocumentAttachment> => ({
@@ -222,6 +266,10 @@ function buildFullPlan(standalone: Prefix): Required<Plan> {
     iotDevices: [iot('H'), iot('N')],
   };
   const accounts: Required<AccountsInfo> = {
+    phoneInternet: [phoneInternet('H'), phoneInternet('N')],
+    householdServices: [household('H'), household('N')],
+    memberships: [membership('H'), membership('N')],
+    onlineAccounts: [online('H'), online('N')],
     subscriptions: [subscription('H'), subscription('N')],
     // The normal cloud service is deliberately NOT flagged billingWarning: the old
     // PDF only printed flagged ones.
@@ -410,6 +458,7 @@ describe('PDF enum and boolean fields render as readable labels', () => {
     ['Contact.notifyBeforeSocial', 'Notify privately before any public announcement'],
     ['Device.requiresDataWipe', 'Requires data wipe before disposal'],
     ['Subscription.status', 'Status: Cancel'],
+    ['ServiceStatus transfer', 'Status: Transfer'],
     ['CloudService.status', 'Status: Review'],
     ['SocialMediaAccount.status', 'Status: Keep'],
     ['Subscription/CloudService.autoPayEnabled', 'Auto-pay: Yes'],

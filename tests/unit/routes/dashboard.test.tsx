@@ -43,6 +43,49 @@ describe('Dashboard completeness: Physical Security', () => {
   });
 });
 
+describe('Dashboard completeness: Accounts', () => {
+  const accountsRow = () => screen.getByText('dashboard.sections.accounts').parentElement!;
+
+  // Regression: only subscriptions and cloud services used to mark the section complete.
+  it.each([
+    'phoneInternet', 'householdServices', 'subscriptions', 'memberships', 'socialMedia',
+    'onlineAccounts', 'cloudServices', 'domains', 'hosting',
+  ] as const)('counts an entry in %s and marks the section complete', async (key) => {
+    const { createEmptyPlan } = await import('~/lib/session-context');
+    currentPlan = createEmptyPlan('Test', false);
+    (currentPlan.accounts[key] as unknown[]) = [{ id: 'x' }];
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(accountsRow().textContent).toContain('1 dashboard.items');
+    expect(accountsRow().parentElement!.textContent).toContain('✓');
+  });
+
+  it('is not complete when no accounts are recorded', async () => {
+    const { createEmptyPlan } = await import('~/lib/session-context');
+    currentPlan = createEmptyPlan('Test', false);
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(accountsRow().parentElement!.textContent).not.toContain('✓');
+  });
+});
+
+describe('Dashboard First 24 Hours: phone and internet warning', () => {
+  it('shows the note only when one is recorded', async () => {
+    const { createEmptyPlan } = await import('~/lib/session-context');
+    currentPlan = createEmptyPlan('Test', false);
+    currentPlan.accounts.phoneInternet = [
+      { id: 'p1', provider: 'Test Mobile', type: '', phoneNumber: '', accountNumber: '', contactInfo: '', status: 'transfer', beforeCancelling: 'Move bank codes first', monthlyFee: '', paymentMethod: '', notes: '', sensitivity: 'normal' },
+      { id: 'p2', provider: 'Plain Internet', type: '', phoneNumber: '', accountNumber: '', contactInfo: '', status: 'transfer', beforeCancelling: '', monthlyFee: '', paymentMethod: '', notes: '', sensitivity: 'normal' },
+    ];
+    const { unmount } = render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(screen.getByText('dashboard.checklist.keepPhone')).toBeInTheDocument();
+    expect(screen.getByText('Test Mobile: Move bank codes first')).toBeInTheDocument();
+    unmount();
+
+    currentPlan.accounts.phoneInternet = [];
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(screen.queryByText('dashboard.checklist.keepPhone')).not.toBeInTheDocument();
+  });
+});
+
 describe('Dashboard high-sensitivity warning', () => {
   // Regression: the warning used to count high-sensitivity Documents only, so
   // high content in any of the other sections was invisible in the count.
